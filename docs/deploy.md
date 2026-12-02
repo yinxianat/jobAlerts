@@ -1,0 +1,84 @@
+# Deploying CareerPlans on Railway
+
+CareerPlans runs as **two services from one repository and one Postgres database** (plan §5):
+
+| Service | Start command | Health check | Runs migrations? |
+|---|---|---|---|
+| `web` | `npm run start` (`next start`) | `/api/health`, timeout 300 s | Yes, in the pre-deploy step |
+| `worker` | `npm run worker` (`node --env-file-if-exists=.env scripts/worker.mjs`) | None (Railway restarts it on exit); `/api/health` on web reads its heartbeat | **Never** |
+
+Both run **Node 24** (`.nvmrc` is `24`; `package.json` requires `>= 22.18` because the worker loads the generated Prisma `.ts` client with Node's built-in type stripping).
+
+## 1. Postgres
+
+Add a Railway Postgres service. Reference its `DATABASE_URL` from both `web` and `worker`.
+
+## 2. The web service
+
+`railway.json` in the repo configures it (Leeway rule 52):
+
+- Build: `npm run build` (`prisma generate && next build`).
+- Pre-deploy: `npx prisma migrate deploy`. This is the only place migrations run. They must be additive (old code keeps running against the new schema during the overlap).
+- Start: `npm run start`.
+- Health check: `/api/health`, timeout 300 s. It returns 503 when the database is unreachable or unmigrated, a secret is missing, weak or still the placeholder, `BASE_URL` is unusable, or the configuration is unsafe for production. It returns 200 `degraded` when the worker heartbeat is stale, there's no AI key, SMTP is missing or failing, or there's no USAJOBS key.
+
+On start, the web process calls `assertSafeConfig()` (`src/instrumentation.js`) and exits if the configuration is unsafe (see §4).
+
+## 3. The worker service
+
+Railway applies a repo's `railway.json` to **every** service deployed from that repo unless the service points at another config file, and config-as-code overrides dashboard settings (ENG-R1-4). Without the step below, the worker would start `next start` with web's health check and pre-deploy step, and nothing would claim work or run the 06:00 scheduler. So the worker has its own file, `railway.worker.json`:
+
+- Build: `npm ci` (postinstall runs `prisma generate`; the worker also regenerates the client itself if `src/generated` is missing).
+- Start: `npm run worker`. **No health check path, no pre-deploy step** (the worker never runs migrations).
+- Restart policy `ALWAYS`: a worker that exits (for example on an unsafe config or a broken handler module, which now fails at start, R2-24) is restarted and the deploy shows it.
+- `drainingSeconds: 30` (`WORKER_DRAIN_MS` in `src/lib/timeouts.js`). On SIGTERM the worker stops claiming work, aborts running handlers, waits up to 15 s, then puts unfinished items back in the queue.
+
+Setup:
+
+1. **New service → same GitHub repo.**
+2. **Settings → Config-as-code → Config file path:** `railway.worker.json`. *Verify on deploy day* that the worker's deploy log shows `npm run worker` and no health check, and that the setting names (`drainingSeconds`, `restartPolicyType: ALWAYS`) are accepted by the current schema.
+3. If the dashboard shows a start command or health check path on the worker, clear them.
+4. Leave `web` on the default `railway.json`.
+5. **Variables:** the same as web (reference shared variables), plus `WORKER_CONCURRENCY` if you want more than 4 slots. Set `NODE_ENV=production` explicitly: unlike `next start`, plain `node` doesn't set it. (`RAILWAY_ENVIRONMENT` also counts as production, so a forgotten `NODE_ENV` makes the worker refuse to start instead of running with test doubles.)
+6. **Settings → Networking:** enable **Outbound IPv6** on both services if SMTP is used (Railway drops outbound SMTP on its IPv4 path; Leeway rule 58j).
+
+Before claiming work, the worker waits until every folder in `prisma/migrations` is applied, writing the heartbeat version `waiting_for_migrations` meanwhile. So deploying the worker before web's migration finishes is safe: health shows *degraded* until it's done.
+
+## 4. Variables
+
+Every variable is documented with its scope in `.env.example`. In production **both processes exit non-zero** if any of these hold (Brief v1 change 16):
+
+- `AI_MOCK`, `SOURCE_FETCH_ALLOWLIST`, `DEV_EMAIL_LINKS` or `SOURCE_API_BASE_OVERRIDE` is set;
+- `SESSION_SECRET` or `EMAIL_TOKEN_SECRET` is under 32 bytes, equal to the other, or still the template placeholder;
+- `BASE_URL` isn't `https://…`;
+- `RAILWAY_ENVIRONMENT` is set while `NODE_ENV` isn't `production`.
+
+Generate each secret with `openssl rand -hex 32`. Never reuse a value between environments.
+
+Outside production, those local-only switches still take effect **only when `BASE_URL`'s host is `localhost` or `127.0.0.1`** (R2-20). A staging box or any non-Railway deploy with a real hostname ignores them, and both processes log a `[CRITICAL]` line naming the ignored variables.
+
+The database session is pinned to UTC (`db.js` passes `-c TimeZone=UTC`), so DB-side defaults and raw `now()` agree with Prisma's UTC timestamps.
+
+## 5. After the first deploy
+
+1. Open `/api/health` and confirm `status: "ok"` or an expected `degraded`.
+2. Register with an address listed in `ADMIN_EMAILS`. It's promoted to admin when you verify it.
+3. Open `/admin` → **Infrastructure**: environment completeness, the migration list, worker heartbeat age and the SMTP probe.
+4. Open `/admin` → **Overview** the next morning after 06:30 Pacific: the daily run must be there.
+
+## Build-day checks still open (TEAM-BRIEF "Not resolved")
+
+- Whether Railway overwrites a client-supplied `X-Real-IP` (send a spoofed header and compare the rate-limit key).
+- Railway's maximum HTTP duration and SSE buffering (phase 1b assistant).
+- The worker drain setting's exact name and maximum.
+
+## Accepted risks (updated 2026-12-01, round 3)
+
+`npm audit --omit=dev` is clean as of 2026-12-01 (round 3):
+- `effect` ReDoS (GHSA-7589-6fvf-x4pw) is resolved by `"overrides": {"effect": "^3.22.5"}` in `package.json` (it came only through `@prisma/config`). `prisma generate` and `migrate deploy` were re-run with the override. Re-check the override at every Prisma bump, and drop it once Prisma depends on a fixed `effect` itself.
+- `cross-spawn` (GHSA-ghv9-86vm-4v8m, Windows-only) is resolved by `npm audit fix` (now 7.1.2 through `@prisma/dev` and eslint).
+
+Still accepted:
+- **CSP `'unsafe-inline'` scripts:** a Next.js limitation for now; move to a nonce-based CSP (middleware) in phase 1b, before model output is rendered.
+- **The app-wide account-email ceiling (200 per 15 min) can be used up by an attacker.** Low impact; it logs an error when hit. Diagnostics alerting is a follow-up.
+- **`replacedById` is first-writer-wins (SEC-R1-8).** When two users replace the same shared source with different new links, only the first link is recorded on the old source; each user's own watch still moves to the link they chose. Revisit with the run-sources join table in phase 1b.

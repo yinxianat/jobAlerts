@@ -1,0 +1,40 @@
+/**
+ * Error codes the Features routes can emit (besides SOURCE_ERRORS and Platform's codes).
+ * `src/lib/errors/codes.js` (Platform) merges this with PLATFORM_CODES and SOURCE_ERRORS, and
+ * the client-copy test iterates the merged registry (ENG-27). Names match the client copy in
+ * `src/lib/client/errors.js` where Frontend already defined one. Pure, no imports.
+ * Shape: `{[code]: {status, message}}`, where `message` is the server's default sentence.
+ * Generic codes (not_found, invalid_input, rate_limited, too_many_active_work) are Platform's.
+ */
+export const FEATURE_CODES = Object.freeze({
+  already_watching: { status: 409, message: "You're already watching this company." },
+  watch_limit: { status: 409, message: "You're watching the most companies allowed (150). Remove one to add another." },
+  probe_not_ready: { status: 409, message: "We're still checking that page. Try again in a moment." },
+  probe_invalid: { status: 400, message: "That check result has expired. Check the page again." },
+  probe_failed: { status: 422, message: "That page didn't pass the check. Fix the link and check it again." },
+  source_limit: { status: 409, message: "You're watching the most hiring pages allowed for one company (10). Remove one to add another." },
+  source_belongs_to_other_company: { status: 409, message: "That hiring page belongs to another company in CareerPlans." },
+  source_inactive: { status: 409, message: "This hiring page is no longer checked." },
+  check_in_progress: { status: 409, message: "A check is already running. Its progress shows here." },
+  no_sources: { status: 409, message: "You're not watching any hiring pages yet. Add a company first." },
+});
+
+/** @type {readonly string[]} */
+export const FEATURE_CODE_LIST = Object.freeze(Object.keys(FEATURE_CODES));
+
+/** A service-layer failure that a route turns into the standard error shape. */
+export class FeatureError extends Error {
+  /**
+   * @param {number} status HTTP status
+   * @param {string} code a FEATURE_CODES key or a Platform/Source code
+   * @param {string} [message] defaults to the catalogue sentence
+   * @param {object} [extra] merged into the response body (field, retryAfter, companyId…)
+   */
+  constructor(status, code, message, extra = {}) {
+    super(message ?? FEATURE_CODES[code]?.message ?? code);
+    this.name = "FeatureError";
+    this.status = status;
+    this.code = code;
+    this.extra = extra;
+  }
+}

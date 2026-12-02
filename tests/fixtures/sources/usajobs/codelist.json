@@ -1,0 +1,54 @@
+{
+  "CodeList": [
+    {
+      "ValidValue": [
+        {
+          "Code": "AF00",
+          "Value": "Department of the Air Force Headquarters",
+          "ParentCode": "AF",
+          "Acronym": "AF",
+          "LastModified": "2021-05-14T11:04:18.77",
+          "IsDisabled": "No"
+        },
+        {
+          "Code": "RH",
+          "Value": "Armed Forces Retirement Homes",
+          "Acronym": "",
+          "LastModified": "2021-04-30T11:38:55.18",
+          "IsDisabled": "Yes"
+        },
+        {
+          "Code": "CI",
+          "Value": "Central Intelligence Agency",
+          "Acronym": "",
+          "LastModified": "2021-04-30T11:38:45.807",
+          "IsDisabled": "Yes"
+        },
+        {
+          "Code": "SM",
+          "Value": "Smithsonian Institution",
+          "Acronym": "",
+          "LastModified": "2021-04-30T11:38:55.427",
+          "IsDisabled": "Yes"
+        },
+        {
+          "Code": "TB",
+          "Value": "National Transportation Safety Board",
+          "Acronym": "",
+          "LastModified": "2021-04-30T11:38:55.703",
+          "IsDisabled": "Yes"
+        },
+        {
+          "Code": "AF0K",
+          "Value": "Air University",
+          "ParentCode": "AF",
+          "Acronym": "",
+          "LastModified": "2021-04-30T11:38:46.477",
+          "IsDisabled": "Yes"
+        }
+      ],
+      "id": "AgencySubElement"
+    }
+  ],
+  "DateGenerated": "2026-11-27T22:05:25.992867Z"
+}

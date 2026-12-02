@@ -1,0 +1,533 @@
+// CareerPlans schema — phase 1 tables only (decision D9 resolved: later phases add tables in
+// additive migrations). Field list: plan §6 as amended by TEAM-BRIEF "Brief v1 changes" (3, 5, 7, 14,
+// 24, 25, 34, 40). Written by the orchestrator as part of the scaffold; Backend-Platform owns changes.
+// Raw SQL in the init migration adds the partial unique index on WorkItem.dedupeKey (Brief v1 change 24).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Enums (mirrored in src/lib/catalog/index.js; a test asserts they match) ───
+
+enum Role {
+  USER
+  ADMIN
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum TokenPurpose {
+  VERIFY_EMAIL
+  INVITE
+  RESET_PASSWORD
+}
+
+enum Sector {
+  GOVERNMENT_FEDERAL
+  GOVERNMENT_STATE_LOCAL
+  EDUCATION_PUBLIC
+  NONPROFIT
+  PRIVATE_PUBLIC_CO
+  PRIVATE
+  UNKNOWN
+}
+
+enum PensionStatus {
+  DEFINED_BENEFIT
+  HYBRID
+  NONE
+  UNKNOWN
+}
+
+enum ResearchStatus {
+  NONE
+  QUEUED
+  RUNNING
+  DONE
+  PARTIAL
+  FAILED
+}
+
+enum Platform {
+  GREENHOUSE
+  LEVER
+  ASHBY
+  SMARTRECRUITERS
+  WORKABLE
+  WORKDAY
+  USAJOBS
+  NEOGOV
+  GENERIC_HTML
+}
+
+enum SourceStatus {
+  PENDING
+  OK
+  BROKEN
+  OUTDATED
+  PLATFORM_CHANGED
+  BLOCKED
+  NEEDS_BROWSER
+  NEEDS_ATTENTION
+  INACTIVE
+}
+
+enum RunTrigger {
+  SCHEDULED
+  MANUAL
+}
+
+enum RunStatus {
+  QUEUED
+  RUNNING
+  DONE
+  PARTIAL
+  FAILED
+}
+
+enum CheckOutcome {
+  OK
+  SUSPICIOUS
+  FAILED
+  SKIPPED
+}
+
+enum Workplace {
+  ONSITE
+  HYBRID
+  REMOTE
+  UNKNOWN
+}
+
+enum Seniority {
+  INTERN
+  ENTRY
+  MID
+  SENIOR
+  STAFF
+  PRINCIPAL
+  MANAGER
+  DIRECTOR
+  EXECUTIVE
+  UNKNOWN
+}
+
+enum ClosedReason {
+  COMPANY // the source's complete OK check no longer lists it
+  SOURCE_INACTIVE // nobody checks the source any more ("No longer checked")
+  ADMIN_ACCEPTED_DROP
+}
+
+enum MatchMethod {
+  RULES
+  AI
+}
+
+enum JobStatus {
+  NEW
+  SEEN
+  SAVED
+  APPLIED
+  INTERVIEWING
+  OFFER
+  REJECTED
+  DISMISSED
+}
+
+enum WorkStatus {
+  QUEUED
+  RUNNING
+  DONE
+  FAILED
+  CANCELLED
+}
+
+// ─── Identity ───
+
+model User {
+  id                   String     @id @default(cuid())
+  email                String     @unique // lowercased as entered
+  canonicalEmail       String     @unique // email-check normalisation (+tag, gmail dots) — Brief v1 change 34
+  emailVerifiedAt      DateTime?
+  username             String?    @unique // lowercased; null until setup
+  passwordHash         String? // "scrypt$N$r$p$salt$hash"; null until setup
+  role                 Role       @default(USER)
+  status               UserStatus @default(ACTIVE)
+  displayName          String?
+  sessionDays          Int        @default(90) // 1..365, applies to new sign-ins
+  aiDailyBudgetCents   Int? // null = default for the account type (Brief v1 change 32)
+  selfRegistered       Boolean    @default(true) // false = created by an admin
+  staleDays            Int        @default(14) // 1..90
+  showLanguageFeedback Boolean    @default(true)
+  onboardedAt          DateTime? // set once by PATCH /api/me {onboarded:true} (FE-3)
+  createdById          String?
+  failedLogins         Int        @default(0)
+  lockedUntil          DateTime?
+  lastLoginAt          DateTime?
+  createdAt            DateTime   @default(now())
+  updatedAt            DateTime   @updatedAt
+
+  sessions       Session[]
+  emailTokens    EmailToken[]
+  profile        Profile?
+  watches        WatchedCompany[]
+  sourceWatches  SourceWatch[]
+  matches        JobMatch[]
+  flagDismissals FlagDismissal[]
+}
+
+model Session {
+  id         String    @id @default(cuid())
+  userId     String
+  tokenHash  String    @unique // HMAC-SHA256(SESSION_SECRET, token)
+  scope      String    @default("full") // "full" | "setup"
+  createdAt  DateTime  @default(now())
+  expiresAt  DateTime // fixed, not sliding
+  lastSeenAt DateTime  @default(now())
+  userAgent  String? // truncated 200
+  ipHint     String?
+  revokedAt  DateTime?
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model EmailToken {
+  id         String       @id @default(cuid())
+  email      String // canonical email
+  userId     String?
+  purpose    TokenPurpose
+  tokenHash  String       @unique // HMAC(EMAIL_TOKEN_SECRET, purpose + ":" + token)
+  codeHash   String? // HMAC(EMAIL_TOKEN_SECRET, purpose + ":" + code)
+  attempts   Int          @default(0) // incremented BEFORE comparing; max 5
+  expiresAt  DateTime
+  consumedAt DateTime? // also set when a newer token for (email, purpose) is created
+  createdAt  DateTime     @default(now())
+  user       User?        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([email, purpose, consumedAt])
+}
+
+model AppSetting {
+  id               String   @id @default("app")
+  registrationOpen Boolean  @default(true)
+  updatedById      String?
+  updatedAt        DateTime @updatedAt
+}
+
+model AdminAudit {
+  id         String   @id @default(cuid())
+  actorId    String?
+  action     String // e.g. "user.role", "user.disable", "registration.toggle", "source.accept_drop"
+  targetType String
+  targetId   String?
+  detailJson Json?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+// ─── Companies and sources (shared; never written by non-admin routes except via service functions) ───
+
+model Company {
+  id                String         @id @default(cuid())
+  name              String // from probe companyNameGuess; admin-editable only
+  normalizedName    String
+  domain            String?        @unique // null in phase 1 (Brief v1 change 6)
+  website           String?
+  hqCity            String?
+  hqState           String?
+  sector            Sector         @default(UNKNOWN)
+  sectorDetail      String?
+  pension           PensionStatus  @default(UNKNOWN)
+  factsJson         Json?
+  factsStatus       ResearchStatus @default(NONE)
+  factsResearchedAt DateTime?
+  createdAt         DateTime       @default(now())
+
+  sources CompanySource[]
+  watches WatchedCompany[]
+
+  @@index([normalizedName])
+}
+
+model CompanySource {
+  id                  String       @id @default(cuid())
+  companyId           String
+  label               String? // shared default label; users override via SourceWatch.label
+  url                 String       @unique // canonical, verified
+  platform            Platform
+  platformKey         String? // ^[A-Za-z0-9._-]{1,100}$
+  status              SourceStatus @default(PENDING)
+  statusSince         DateTime     @default(now())
+  lastCheckedAt       DateTime?
+  lastOkAt            DateTime? // complete OK checks only
+  lastJobCount        Int? // complete OK checks only (Brief v1 change 26)
+  consecutiveFailures Int          @default(0) // at most +1 per localDate
+  lastFailureDate     String? // localDate of the last increment
+  sameDropStreak      Int          @default(0) // consecutive daily suspicious drops (Brief v1 change 5)
+  lastErrorCode       String?
+  lastErrorDetail     String? // redacted, <= 500 chars
+  verifiedAt          DateTime?
+  replacedById        String? // set when a user replaced it via /replace
+  adminPausedAt       DateTime? // global admin pause (FE-10): no checks while set, whatever the watchers say
+  adminPausedById     String?
+  addedById           String?
+  createdAt           DateTime     @default(now())
+  company             Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  postings JobPosting[]
+  checks   SourceCheck[]
+  watches  SourceWatch[]
+
+  @@unique([platform, platformKey])
+  @@index([companyId])
+}
+
+model WatchedCompany {
+  id          String   @id @default(cuid())
+  userId      String
+  companyId   String
+  displayName String? // the name the user typed (never shared)
+  isTarget    Boolean  @default(false)
+  notes       String?
+  addedAt     DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, companyId])
+}
+
+model SourceWatch {
+  userId    String
+  sourceId  String
+  paused    Boolean       @default(false)
+  hidden    Boolean       @default(false) // removed for this user
+  label     String?
+  createdAt DateTime      @default(now())
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  source    CompanySource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@id([userId, sourceId])
+  @@index([sourceId])
+}
+
+model FlagDismissal {
+  userId             String
+  sourceId           String
+  untilRunLocalDate  String // hidden until a run with a later localDate
+  createdAt          DateTime @default(now())
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, sourceId])
+}
+
+// ─── Checks and postings (shared) ───
+
+model CheckRun {
+  id                String      @id @default(cuid())
+  trigger           RunTrigger
+  scheduleKey       String?     @unique // "daily:<localDate>" for SCHEDULED; null for MANUAL
+  requestedById     String?
+  companyId         String? // manual run for one company
+  localDate         String // in SCHEDULE_TIMEZONE
+  status            RunStatus   @default(QUEUED)
+  matching          String      @default("pending") // "pending" | "done" (Brief v1 change 42)
+  sourcesTotal      Int         @default(0)
+  sourcesOk         Int         @default(0)
+  sourcesFailed     Int         @default(0)
+  sourcesSuspicious Int         @default(0)
+  sourcesSkipped    Int         @default(0)
+  newPostings       Int         @default(0)
+  closedPostings    Int         @default(0)
+  startedAt         DateTime?
+  finishedAt        DateTime?
+  createdAt         DateTime    @default(now())
+  checks            SourceCheck[]
+
+  @@index([trigger, localDate])
+  @@index([requestedById, createdAt])
+}
+
+model SourceCheck {
+  id          String        @id @default(cuid())
+  runId       String
+  sourceId    String
+  outcome     CheckOutcome
+  errorCode   String?
+  httpStatus  Int?
+  jobCount    Int?
+  complete    Boolean       @default(true)
+  newCount    Int           @default(0)
+  closedCount Int           @default(0)
+  durationMs  Int?
+  createdAt   DateTime      @default(now())
+  run         CheckRun      @relation(fields: [runId], references: [id], onDelete: Cascade)
+  source      CompanySource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@index([sourceId, createdAt])
+  @@index([runId])
+}
+
+model JobPosting {
+  id              String        @id @default(cuid())
+  sourceId        String
+  externalId      String
+  title           String
+  department      String?
+  locationText    String?
+  locations       Json?
+  workplace       Workplace     @default(UNKNOWN)
+  url             String // https: only
+  descriptionText String? // plain text, capped 30k
+  contentHash     String
+  salaryMin       Int?
+  salaryMax       Int?
+  salaryPeriod    String?
+  seniority       Seniority     @default(UNKNOWN)
+  roleFamily      String?
+  postedAt        DateTime?
+  firstSeenAt     DateTime      @default(now())
+  lastSeenAt      DateTime      @default(now())
+  closedAt        DateTime?
+  closedReason    ClosedReason?
+  source          CompanySource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  matches         JobMatch[]
+
+  @@unique([sourceId, externalId])
+  @@index([sourceId, closedAt])
+  @@index([firstSeenAt])
+}
+
+// ─── Profile, matches, tracking (per user) ───
+
+model Profile {
+  userId          String      @id
+  titles          String[]
+  roleFamilies    String[]
+  skills          String[]
+  seniorities     Seniority[]
+  locations       Json        @default("[]") // [{city?, state?, radiusMiles?}]
+  remoteOk        Boolean     @default(true)
+  onsiteOk        Boolean     @default(true)
+  salaryMin       Int?
+  excludeKeywords String[]
+  profileHash     String      @default("")
+  updatedAt       DateTime    @updatedAt
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model JobMatch {
+  id          String           @id @default(cuid())
+  userId      String
+  postingId   String
+  score       Int
+  reasons     Json
+  method      MatchMethod      @default(RULES)
+  profileHash String
+  status      JobStatus        @default(NEW)
+  statusAt    DateTime         @default(now())
+  notes       String?
+  hidden      Boolean          @default(false) // below threshold or hard-filtered
+  hiddenByUser Boolean         @default(false) // "Hide these for me" (Brief v1 change 5)
+  createdAt   DateTime         @default(now())
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  posting     JobPosting       @relation(fields: [postingId], references: [id], onDelete: Cascade)
+  events      JobStatusEvent[]
+
+  @@unique([userId, postingId])
+  @@index([userId, status])
+}
+
+model JobStatusEvent {
+  id      String     @id @default(cuid())
+  matchId String
+  from    JobStatus?
+  to      JobStatus
+  note    String?
+  at      DateTime   @default(now())
+  match   JobMatch   @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@index([matchId])
+}
+
+// ─── Platform ───
+
+model WorkItem {
+  id            String     @id @default(cuid())
+  type          String
+  payload       Json
+  dedupeKey     String? // unique only while QUEUED/RUNNING (partial index in raw SQL)
+  status        WorkStatus @default(QUEUED)
+  priority      Int        @default(5)
+  attempts      Int        @default(0)
+  maxAttempts   Int        @default(3)
+  runAfter      DateTime   @default(now())
+  lockedAt      DateTime?
+  lockedBy      String?
+  requestedById String?
+  scheduled     Boolean    @default(false) // created by the scheduler (reserved worker slot)
+  progressJson  Json?
+  resultJson    Json?
+  errorCode     String?
+  errorMessage  String?
+  createdAt     DateTime   @default(now())
+  finishedAt    DateTime?
+
+  @@index([status, runAfter, priority])
+  @@index([dedupeKey])
+  @@index([requestedById, status])
+}
+
+model WorkerHeartbeat {
+  id      String   @id
+  seenAt  DateTime
+  version String
+}
+
+model AiCall {
+  id               String   @id @default(cuid())
+  userId           String?
+  feature          String
+  model            String
+  outcome          String // ok | refusal | infrastructure | invalid_output | budget_blocked
+  inputTokens      Int      @default(0)
+  outputTokens     Int      @default(0)
+  cacheReadTokens  Int      @default(0)
+  cacheWriteTokens Int      @default(0)
+  webSearches      Int      @default(0)
+  costMicros       Int      @default(0)
+  latencyMs        Int?
+  detail           String? // redacted error summary
+  createdAt        DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+}
+
+model LogEntry {
+  id          String    @id @default(cuid())
+  level       String // "WARN" | "ERROR" | "CRITICAL"
+  source      String // "auth" | "api" | "system" | "client" | "email" | "worker" | "source" | "ai"
+  message     String // constant template — no variable data
+  detail      String?
+  firstDetail String?
+  fingerprint String    @unique
+  count       Int       @default(1)
+  resolvedAt  DateTime?
+  alertedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  lastSeenAt  DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([level, lastSeenAt])
+  @@index([source, lastSeenAt])
+}

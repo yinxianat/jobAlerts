@@ -1,0 +1,6 @@
+{
+  "type": "https://tools.ietf.org/html/rfc9110#section-15.5.2",
+  "title": "Unauthorized",
+  "status": 401,
+  "traceId": "00-efbd5a8eea040b6794c76b171d200b81-76f7f80f63925ad2-00"
+}

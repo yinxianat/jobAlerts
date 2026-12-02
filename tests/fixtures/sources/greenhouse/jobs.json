@@ -1,0 +1,175 @@
+{
+  "jobs": [
+    {
+      "absolute_url": "https://careers.airbnb.com/positions/8365363?gh_jid=8365363",
+      "data_compliance": [
+        {
+          "type": "gdpr",
+          "requires_consent": false,
+          "requires_processing_consent": false,
+          "requires_retention_consent": false,
+          "retention_period": null,
+          "demographic_data_consent_applies": false
+        }
+      ],
+      "internal_job_id": 3614972,
+      "location": {
+        "name": "Barcelona, Spain"
+      },
+      "metadata": [
+        {
+          "id": 9245691,
+          "name": "Is this job part of ACC?",
+          "value": false,
+          "value_type": "yes_no"
+        }
+      ],
+      "id": 8365363,
+      "updated_at": "2026-11-11T07:32:56-05:00",
+      "requisition_id": "ONE",
+      "title": "Account Executive (Hotels)",
+      "company_name": "Airbnb",
+      "first_published": "2026-11-10T04:49:33-05:00",
+      "language": "en",
+      "application_deadline": null,
+      "content": "&lt;div class=&quot;content-intro&quot;&gt;&lt;p&gt;&lt;span style=&quot;font-family: helvetica, arial, sans-serif; font-size: 12pt;&quot;&gt;Airbnb was born in 2007 when two hosts welcomed three guests to their San Francisco home, and has since grown to over 5 million hosts who have welcomed over 2 billion guest arrivals in almost every country across the globe. Every day, hosts offer unique stays and experiences that make it possible for guests to connect with communities in a more authentic way.&lt;/span&gt;&lt;/p&gt;&lt;/div&gt;&lt;p&gt;&lt;strong&gt;The Community You Will Join:&lt;/strong&gt;&lt;/p&gt;\n&lt;p&gt;The Airbnb Hotels team is a fun, fast-growing group leading Airbnb’s expansion into the hotel sector. Operating with an entrepreneurial spirit, this team combines the simplicity, product excellence, and guest-centered ethos that define Airbnb. This team’s mission is to deliver the smoothest, most intuitive hotel booking experience for guests, while helping independent, boutique hotels easily drive incremental bookings so they can focus on delivering the best hospitality. The ultimate aim is to help more people discover high-quality hotels, creating value for guests and our hotel partners.&lt;/p&gt;\n&lt;p&gt;&lt;strong&gt;The Difference You Will Make&lt;/strong&gt;&lt;/p&gt;\n&lt;p&gt;As an Account Executive, you will be responsible for converting leads into net‑new supply to support new-market launches and at pace to hit quarterly goals. Working the full sales funn",
+      "departments": [
+        {
+          "id": 57796,
+          "name": "Sales",
+          "child_ids": [],
+          "parent_id": 73691
+        }
+      ],
+      "offices": [
+        {
+          "id": 155,
+          "name": "Barcelona, Spain",
+          "location": "Barcelona, Spain",
+          "child_ids": [],
+          "parent_id": 64284
+        }
+      ],
+      "ai_disclaimer": null,
+      "include_ai_disclaimer": null,
+      "ai_opt_out_request_url": null
+    },
+    {
+      "absolute_url": "https://careers.airbnb.com/positions/8345532?gh_jid=8345532",
+      "data_compliance": [
+        {
+          "type": "gdpr",
+          "requires_consent": false,
+          "requires_processing_consent": false,
+          "requires_retention_consent": false,
+          "retention_period": null,
+          "demographic_data_consent_applies": false
+        }
+      ],
+      "internal_job_id": 3607261,
+      "location": {
+        "name": "Japan"
+      },
+      "metadata": [
+        {
+          "id": 9245691,
+          "name": "Is this job part of ACC?",
+          "value": false,
+          "value_type": "yes_no"
+        }
+      ],
+      "id": 8345532,
+      "updated_at": "2026-11-10T17:52:22-05:00",
+      "requisition_id": "ONE",
+      "title": "AirCover Specialist, Claims Experience",
+      "company_name": "Airbnb",
+      "first_published": "2026-11-02T03:52:24-05:00",
+      "language": "en",
+      "application_deadline": null,
+      "content": "&lt;div class=&quot;content-intro&quot;&gt;&lt;p&gt;&lt;span style=&quot;font-family: helvetica, arial, sans-serif; font-size: 12pt;&quot;&gt;Airbnb was born in 2007 when two hosts welcomed three guests to their San Francisco home, and has since grown to over 5 million hosts who have welcomed over 2 billion guest arrivals in almost every country across the globe. Every day, hosts offer unique stays and experiences that make it possible for guests to connect with communities in a more authentic way.&lt;/span&gt;&lt;/p&gt;&lt;/div&gt;&lt;p&gt;&lt;strong&gt;Description&lt;/strong&gt;&lt;/p&gt;\n&lt;p&gt;Airbnb is a mission-driven company dedicated to helping create a world where anyone can belong anywhere. It takes a unified team committed to our core values to achieve this goal. Airbnb&#39;s various functions embody the company&#39;s innovative spirit, and our fast-moving team is committed to leading as a 21st century company.&lt;/p&gt;\n&lt;p&gt;The AirCover team is charged with ideating, building, launching, and managing the AirCover business inside of Airbnb. We have a huge responsibility to our community of Hosts and Guests to be there when things don’t go exactly as planned with their reservations. We have a lot of work to do in the coming years and we are looking for someone who will help us manage all of the things that need to be done to deliver best-in-class services to our community.&lt;/p&gt;\n&lt;p&gt;The Claims Experience team is responsible for providing premium supp",
+      "departments": [
+        {
+          "id": 249,
+          "name": "Community Support",
+          "child_ids": [],
+          "parent_id": 73698
+        }
+      ],
+      "offices": [
+        {
+          "id": 64274,
+          "name": "Japan",
+          "location": null,
+          "child_ids": [
+            625
+          ],
+          "parent_id": 17517
+        }
+      ],
+      "ai_disclaimer": null,
+      "include_ai_disclaimer": null,
+      "ai_opt_out_request_url": null
+    },
+    {
+      "absolute_url": "https://careers.airbnb.com/positions/8306554?gh_jid=8306554",
+      "data_compliance": [
+        {
+          "type": "gdpr",
+          "requires_consent": false,
+          "requires_processing_consent": false,
+          "requires_retention_consent": false,
+          "retention_period": null,
+          "demographic_data_consent_applies": false
+        }
+      ],
+      "education": "education_required",
+      "internal_job_id": 3591434,
+      "location": {
+        "name": "Canada"
+      },
+      "metadata": [
+        {
+          "id": 9245691,
+          "name": "Is this job part of ACC?",
+          "value": false,
+          "value_type": "yes_no"
+        }
+      ],
+      "id": 8306554,
+      "updated_at": "2026-11-24T20:17:38-05:00",
+      "requisition_id": "ONE",
+      "title": "AirCover Specialist, Claims Experience",
+      "company_name": "Airbnb",
+      "first_published": "2026-10-28T10:52:05-04:00",
+      "language": "en",
+      "application_deadline": null,
+      "content": "&lt;div class=&quot;content-intro&quot;&gt;&lt;p&gt;&lt;span style=&quot;font-family: helvetica, arial, sans-serif; font-size: 12pt;&quot;&gt;Airbnb was born in 2007 when two hosts welcomed three guests to their San Francisco home, and has since grown to over 5 million hosts who have welcomed over 2 billion guest arrivals in almost every country across the globe. Every day, hosts offer unique stays and experiences that make it possible for guests to connect with communities in a more authentic way.&lt;/span&gt;&lt;/p&gt;&lt;/div&gt;&lt;p&gt;&lt;span style=&quot;font-family: arial, helvetica, sans-serif; color: #000000;&quot;&gt;&lt;strong&gt;The Community You Will Join:&amp;nbsp;&lt;/strong&gt;&lt;/span&gt;&lt;/p&gt;\n&lt;p&gt;The AirCover team is charged with ideating, building, launching, and managing the AirCover business inside of Airbnb. We have a huge responsibility to our community of Hosts and Guests to be there when things don’t go exactly as planned with their reservations. We have a lot of work to do in the coming years and we are looking for someone who will help us manage all of the things that need to be done to deliver best-in-class services to our community.&lt;/p&gt;\n&lt;p&gt;The Claims Experience team is part of the Aircover team. Claims Experience is responsible for providing premium support&amp;nbsp; for our users by tailoring the experience and services we offer to their own specific needs so that everyone can host and travel with confidence. We develop a ",
+      "departments": [
+        {
+          "id": 249,
+          "name": "Community Support",
+          "child_ids": [],
+          "parent_id": 73698
+        }
+      ],
+      "offices": [
+        {
+          "id": 64283,
+          "name": "Canada",
+          "location": null,
+          "child_ids": [
+            1170,
+            23350
+          ],
+          "parent_id": 17515
+        }
+      ],
+      "ai_disclaimer": null,
+      "include_ai_disclaimer": null,
+      "ai_opt_out_request_url": null
+    }
+  ],
+  "meta": {
+    "total": 3
+  }
+}

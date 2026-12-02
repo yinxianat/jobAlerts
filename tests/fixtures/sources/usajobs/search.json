@@ -1,0 +1,55 @@
+{
+  "_note": "HAND-WRITTEN from the USAJOBS developer docs (Search API), 2026-11-27. UNVERIFIED SHAPE: no API key was available locally. Re-record with the owner's key on build day.",
+  "LanguageCode": "EN",
+  "SearchParameters": {},
+  "SearchResult": {
+    "SearchResultCount": 2,
+    "SearchResultCountAll": 2,
+    "SearchResultItems": [
+      {
+        "MatchedObjectId": "812345600",
+        "MatchedObjectDescriptor": {
+          "PositionID": "AF-24-12345",
+          "PositionTitle": "IT Specialist (APPSW)",
+          "PositionURI": "https://www.usajobs.gov:443/job/812345600",
+          "PositionLocationDisplay": "Wright-Patterson AFB, Ohio",
+          "PositionLocation": [
+            { "LocationName": "Wright-Patterson AFB, Ohio", "CountryCode": "United States", "CountrySubDivisionCode": "Ohio", "CityName": "Wright-Patterson AFB, Ohio" }
+          ],
+          "OrganizationName": "Air Force Materiel Command",
+          "DepartmentName": "Department of the Air Force",
+          "PositionRemuneration": [
+            { "MinimumRange": "117962.0", "MaximumRange": "153354.0", "RateIntervalCode": "PA", "Description": "Per Year" }
+          ],
+          "PublicationStartDate": "2026-11-20T00:00:00.0000",
+          "ApplicationCloseDate": "2026-12-04T23:59:59.9970",
+          "QualificationSummary": "One year of specialized experience at the GS-12 level.",
+          "UserArea": {
+            "Details": {
+              "JobSummary": "Develops and maintains software for mission systems.",
+              "MajorDuties": ["Designs software.", "Reviews code."],
+              "TeleworkEligible": true,
+              "RemoteIndicator": false
+            }
+          }
+        }
+      },
+      {
+        "MatchedObjectId": "812345601",
+        "MatchedObjectDescriptor": {
+          "PositionID": "AF-24-12346",
+          "PositionTitle": "Data Scientist",
+          "PositionURI": "https://www.usajobs.gov:443/job/812345601",
+          "PositionLocationDisplay": "Anywhere in the U.S. (remote job)",
+          "PositionLocation": [{ "LocationName": "Anywhere in the U.S. (remote job)", "CountryCode": "United States" }],
+          "OrganizationName": "Air Force Materiel Command",
+          "DepartmentName": "Department of the Air Force",
+          "PositionRemuneration": [{ "MinimumRange": "99200", "MaximumRange": "128956", "RateIntervalCode": "PA", "Description": "Per Year" }],
+          "PublicationStartDate": "2026-11-21T00:00:00.0000",
+          "UserArea": { "Details": { "JobSummary": "Builds models.", "RemoteIndicator": true } }
+        }
+      }
+    ],
+    "UserArea": { "NumberOfPages": "1", "IsRadialSearch": false }
+  }
+}
