@@ -109,8 +109,14 @@ describe("platform config", () => {
 
   it("migrations are additive: no DROP or column-type change after the init migration", () => {
     const dirs = execFileSync("ls", ["prisma/migrations"], { encoding: "utf8" }).split("\n").filter((d) => /^\d/.test(d)).sort().slice(1);
+    // Named, reviewed exceptions only. Each one removes no data.
+    const ALLOWED = {
+      // V1-16 / SEC-P2-4: Company.domain stops being unique (it becomes a plain index); no rows change.
+      "20261203231244_phase2_research": ['DROP INDEX "Company_domain_key";'],
+    };
     for (const d of dirs) {
-      const sql = readFileSync(`prisma/migrations/${d}/migration.sql`, "utf8");
+      let sql = readFileSync(`prisma/migrations/${d}/migration.sql`, "utf8");
+      for (const stmt of ALLOWED[d] ?? []) sql = sql.replace(stmt, "");
       expect(sql, d).not.toMatch(/\bDROP\s+(TABLE|COLUMN|INDEX)\b|ALTER\s+COLUMN[^;]*\bTYPE\b/i);
     }
   });

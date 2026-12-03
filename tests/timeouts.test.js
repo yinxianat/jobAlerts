@@ -58,3 +58,19 @@ describe("R3-9 ENG-R2L-4 the page reserve covers a whole diff", () => {
     expect(t.CHECK_PAGE_RESERVE_MS).toBeLessThan(t.workTimeoutMs("source.check"));
   });
 });
+
+// Phase 2 (V1-26, ENG-P2-9): research sub-budgets nest inside each research item's timeout.
+import { describe as describeP2, expect as expectP2, it as itP2 } from "vitest";
+import * as T from "#lib/timeouts.js";
+describeP2("phase 2 research timeouts", () => {
+  itP2("gather + extract + probes + verify fit inside company.search / company.facts / source.relink", () => {
+    const sum = T.RESEARCH_GATHER_MS + T.RESEARCH_EXTRACT_MS + T.RESEARCH_PROBE_MS + T.RESEARCH_VERIFY_MS;
+    for (const type of ["company.search", "company.facts", "source.relink"]) expectP2(sum).toBeLessThan(T.WORK_TIMEOUT_MS[type]);
+  });
+  itP2("a fetch fits inside the probe budget (the gather call is bounded by its deadline signal, not AI_ATTEMPT_MS)", () => {
+    expectP2(T.FETCH_MS).toBeLessThan(T.RESEARCH_PROBE_MS);
+  });
+  itP2("a generic AI check fits its handler deadline: page fetch + fast AI + diff transaction", () => {
+    expectP2(T.FETCH_MS + T.AI_ATTEMPT_MS.fast + T.TX_TIMEOUT_MS).toBeLessThanOrEqual(T.GENERIC_AI_CHECK_MS);
+  });
+});

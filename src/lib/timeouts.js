@@ -52,7 +52,24 @@ export const WORK_TIMEOUT_MS = Object.freeze({
   "match.watch": 30 * SECOND,
   "match.rescore": 30 * SECOND,
   "maintenance.purge": 600 * SECOND,
+  // Phase 2 (V1-26, ENG-P2-9): gather + extract + probes + verify must fit inside these.
+  "company.search": 210 * SECOND,
+  "company.facts": 210 * SECOND,
+  "source.relink": 210 * SECOND,
+  "match.ai": 120 * SECOND,
 });
+/** Phase 2 research sub-budgets (V1-26); their sum must stay under each research item's timeout. */
+export const RESEARCH_GATHER_MS = 110 * SECOND;
+export const RESEARCH_EXTRACT_MS = 45 * SECOND;
+export const RESEARCH_PROBE_MS = 30 * SECOND;
+export const RESEARCH_VERIFY_MS = 10 * SECOND;
+/** At most this many hiring-page probes per research item, run this many at a time (SEC-P2-8, ENG-P2-9). */
+export const RESEARCH_MAX_PROBES = 8;
+export const RESEARCH_PROBE_CONCURRENCY = 4;
+/** Generic careers-page checks that need AI extraction get this handler deadline (V1-24, ENG-P2-15). */
+export const GENERIC_AI_CHECK_MS = 120 * SECOND;
+/** UI: show "taking longer" for research after this (V1-26). */
+export const RESEARCH_SLOW_UI_MS = 90 * SECOND;
 /** Default for a work type not listed above. */
 export const WORK_TIMEOUT_DEFAULT_MS = 60 * SECOND;
 /** A RUNNING item whose lock is older than its timeout plus this is stale (plan §19.2). */

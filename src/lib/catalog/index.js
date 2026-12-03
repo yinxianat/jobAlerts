@@ -86,6 +86,11 @@ export const WORK_TYPES = Object.freeze({
   MATCH_WATCH: "match.watch",
   MATCH_RESCORE: "match.rescore",
   MAINTENANCE_PURGE: "maintenance.purge",
+  // Phase 2 (V1-7): research and AI matching
+  COMPANY_SEARCH: "company.search",
+  COMPANY_FACTS: "company.facts",
+  SOURCE_RELINK: "source.relink",
+  MATCH_AI: "match.ai",
 });
 
 /** Work priorities (plan §19.1, ENG-2: match.watch is 2 because the user is waiting). */
@@ -96,4 +101,9 @@ export const PRIORITY = Object.freeze({
   CHECK_SCHEDULED: 5,
   MATCH: 6,
   PURGE: 9,
+  // Phase 2 (V1-7): a user waits on search and relink; facts run after an add; AI matching is background
+  SEARCH: 1,
+  RELINK: 1,
+  FACTS: 3,
+  MATCH_AI: 7,
 });

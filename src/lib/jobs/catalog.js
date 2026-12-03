@@ -18,6 +18,11 @@ export const WORK_TYPES = Object.freeze({
   "match.watch": def("match.watch", PRIORITY.MATCH_WATCH, 3),
   "match.rescore": def("match.rescore", PRIORITY.MATCH, 3),
   "maintenance.purge": def("maintenance.purge", PRIORITY.PURGE, 1),
+  // Phase 2 (V1-7, ENG-P2-9): research is never retried automatically (a retry would charge twice).
+  "company.search": def("company.search", PRIORITY.SEARCH, 1),
+  "company.facts": def("company.facts", PRIORITY.FACTS, 1),
+  "source.relink": def("source.relink", PRIORITY.RELINK, 1),
+  "match.ai": def("match.ai", PRIORITY.MATCH_AI, 3), // V1-25: never linked to runs
 });
 
 /** Defaults for a type not in the catalog. */

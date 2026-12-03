@@ -17,6 +17,12 @@ export const FEATURE_CODES = Object.freeze({
   source_inactive: { status: 409, message: "This hiring page is no longer checked." },
   check_in_progress: { status: 409, message: "A check is already running. Its progress shows here." },
   no_sources: { status: 409, message: "You're not watching any hiring pages yet. Add a company first." },
+  // Phase 2 (V1-7 placeholders; builders refine the copy)
+  research_unavailable: { status: 403, message: "AI research isn't available on your account today. An administrator can turn it on." },
+  facts_recheck_too_soon: { status: 429, message: "These facts were checked in the last 24 hours. Try again tomorrow." },
+  relink_not_offered: { status: 409, message: "This hiring page is working, so there's no new link to look for." },
+  research_incomplete: { status: 502, message: "The search didn't finish. Try again in a minute." },
+  research_found_nothing: { status: 200, message: "We couldn't find a verified hiring page. Paste the link if you have it." },
 });
 
 /** @type {readonly string[]} */

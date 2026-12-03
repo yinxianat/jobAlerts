@@ -247,7 +247,12 @@ model Company {
   id                String         @id @default(cuid())
   name              String // from probe companyNameGuess; admin-editable only
   normalizedName    String
-  domain            String?        @unique // null in phase 1 (Brief v1 change 6)
+  domain            String? // verified research only; never a lookup or dedupe key (V1-16, SEC-P2-4)
+  foundingPlatform  Platform? // platform of the source that created the company; the federal rule keys on it (SEC-P2-3)
+  ein               String? // 9-digit string from ProPublica `strein` (V1-15)
+  factsPrevJson     Json? // facts replaced by the last applied recheck (V1-18)
+  factsProposalJson Json? // verified value→different value change awaiting an admin (V1-18)
+  factsRecheckAt    DateTime? // DB-enforced 24 h recheck limit (V1-18)
   website           String?
   hqCity            String?
   hqState           String?
@@ -263,6 +268,7 @@ model Company {
   watches WatchedCompany[]
 
   @@index([normalizedName])
+  @@index([domain])
 }
 
 model CompanySource {
@@ -292,10 +298,14 @@ model CompanySource {
   createdAt           DateTime     @default(now())
   company             Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
-  postings   JobPosting[]
-  checks     SourceCheck[]
-  watches    SourceWatch[]
-  runSources CheckRunSource[]
+  postings        JobPosting[]
+  checks          SourceCheck[]
+  watches         SourceWatch[]
+  runSources      CheckRunSource[]
+  // Phase 2 F5 (V1-24): generic careers pages
+  lastContentHash String? // sha256(visible text + sorted links); unchanged → reuse lastExtractJson, no AI
+  lastExtractJson Json?
+  lastAiExtractAt DateTime?
 
   @@unique([platform, platformKey])
   @@index([companyId])
@@ -316,14 +326,15 @@ model WatchedCompany {
 }
 
 model SourceWatch {
-  userId    String
-  sourceId  String
-  paused    Boolean       @default(false)
-  hidden    Boolean       @default(false) // removed for this user
-  label     String?
-  createdAt DateTime      @default(now())
-  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  source    CompanySource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+  userId             String
+  sourceId           String
+  paused             Boolean       @default(false)
+  hidden             Boolean       @default(false) // removed for this user
+  label              String?
+  replacedBySourceId String? // per-user successor after a replace/relink (SEC-P2-17)
+  createdAt          DateTime      @default(now())
+  user               User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  source             CompanySource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
 
   @@id([userId, sourceId])
   @@index([sourceId])
@@ -470,22 +481,26 @@ model Profile {
 }
 
 model JobMatch {
-  id           String           @id @default(cuid())
-  userId       String
-  postingId    String
-  score        Int
-  reasons      Json
-  method       MatchMethod      @default(RULES)
-  profileHash  String
-  status       JobStatus        @default(NEW)
-  statusAt     DateTime         @default(now())
-  notes        String?
-  hidden       Boolean          @default(false) // below threshold or hard-filtered
-  hiddenByUser Boolean          @default(false) // "Hide these for me" (Brief v1 change 5)
-  createdAt    DateTime         @default(now())
-  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  posting      JobPosting       @relation(fields: [postingId], references: [id], onDelete: Cascade)
-  events       JobStatusEvent[]
+  id            String           @id @default(cuid())
+  userId        String
+  postingId     String
+  score         Int
+  reasons       Json
+  method        MatchMethod      @default(RULES)
+  profileHash   String
+  status        JobStatus        @default(NEW)
+  statusAt      DateTime         @default(now())
+  notes         String?
+  hidden        Boolean          @default(false) // below threshold or hard-filtered
+  hiddenByUser  Boolean          @default(false) // "Hide these for me" (Brief v1 change 5)
+  ruleScore     Int? // F6 (V1-25): the rule score; `score` = aiFit only while aiProfileHash = profileHash
+  aiFit         Int?
+  aiReasons     Json?
+  aiProfileHash String?
+  createdAt     DateTime         @default(now())
+  user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  posting       JobPosting       @relation(fields: [postingId], references: [id], onDelete: Cascade)
+  events        JobStatusEvent[]
 
   @@unique([userId, postingId])
   @@index([userId, status])
@@ -542,6 +557,7 @@ model AiCall {
   id               String   @id @default(cuid())
   userId           String?
   feature          String
+  subjectId        String? // e.g. the CompanySource of a generic-page extraction (per-source AI caps, V1-24)
   model            String
   outcome          String // ok | refusal | infrastructure | invalid_output | budget_blocked
   inputTokens      Int      @default(0)
@@ -556,6 +572,7 @@ model AiCall {
 
   @@index([createdAt])
   @@index([userId, createdAt])
+  @@index([feature, subjectId, createdAt])
 }
 
 model LogEntry {
@@ -575,4 +592,18 @@ model LogEntry {
 
   @@index([level, lastSeenAt])
   @@index([source, lastSeenAt])
+}
+
+// Phase 2 F6 (V1-25, SEC-P2-16, ENG-P2-14): cached AI borderline-match judgments. The hashes cover EXACTLY
+// the profile and posting objects the prompt serialises, never per-user notes or display names.
+model AiMatchCache {
+  postingContentHash String
+  profileHash        String
+  model              String
+  promptVersion      String
+  resultJson         Json
+  createdAt          DateTime @default(now())
+
+  @@id([postingContentHash, profileHash, model, promptVersion])
+  @@index([createdAt])
 }

@@ -68,6 +68,7 @@ export const SOURCE_COPY = {
   url_blocked: () => "That address can't be checked. Use a public https:// link.",
   not_a_job_board: () => "We couldn't find job listings on that page. Try the page that lists open roles (often /careers or /jobs).",
   rate_limited: () => "The site asked us to slow down. We'll try again later.",
+  ai_unavailable: () => "We couldn't read this page today. We'll try again tomorrow.",
   too_large: () => "This hiring page is too large for us to read.",
   not_configured: () => "We can't check this hiring page right now. The administrator has been told.",
   unsupported_platform: (v) => `This page uses ${v.platform || "a hiring system"}, which CareerPlans can't read yet.`,
@@ -189,6 +190,11 @@ const COPY = {
   check_in_progress: { message: "A check is already running. Its progress shows here.", tone: "info", recovery: "dismiss" },
 
   // ── AI (plan §25 E11–E13; shown in 1a only through me.aiUsage, but kept complete) ──
+  research_unavailable: { message: "AI research isn't available on your account today. An administrator can turn it on.", tone: "info", recovery: "dismiss" },
+  facts_recheck_too_soon: { message: "These facts were checked in the last 24 hours. Try again tomorrow.", tone: "info", recovery: "dismiss" },
+  relink_not_offered: { message: "This hiring page is working, so there's no new link to look for.", tone: "info", recovery: "dismiss" },
+  research_incomplete: { message: "The search didn't finish. Try again in a minute.", tone: "warning", recovery: "retry" },
+  research_found_nothing: { message: "We couldn't find a verified hiring page. Paste the link if you have it.", tone: "info", recovery: "edit" },
   ai_budget_reached: { message: "You've used today's AI allowance. It resets at midnight Pacific.", tone: "warning", recovery: "later" },
   ai_refusal: { message: "This request couldn't be completed. Try rephrasing.", tone: "info", recovery: "edit" },
   ai_refused: { message: "This request couldn't be completed. Try rephrasing.", tone: "info", recovery: "edit" },
