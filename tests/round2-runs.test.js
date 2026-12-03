@@ -18,12 +18,12 @@ vi.mock("#lib/sources/runs.js", async (orig) => {
   const real = await orig();
   return {
     ...real,
-    recordCheckForRuns: vi.fn(async (input) => {
+    settleCheck: vi.fn(async (input) => {
       if (crash.recordOnce) {
         crash.recordOnce = false;
         throw new Error("simulated crash after the diff committed");
       }
-      return real.recordCheckForRuns(input);
+      return real.settleCheck(input);
     }),
   };
 });

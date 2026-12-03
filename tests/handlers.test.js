@@ -63,7 +63,8 @@ describe("createDailyRun (Brief v1 change 25)", () => {
     expect(run).toMatchObject({ trigger: "SCHEDULED", scheduleKey: "daily:2027-03-14", sourcesTotal: 2, status: "QUEUED" });
     const items = await prisma.workItem.findMany({ where: { type: "source.check" } });
     expect(items.map((i) => i.dedupeKey).sort()).toEqual([`check:${a.source.id}`, `check:${b.source.id}`].sort());
-    expect(items.every((i) => i.scheduled && i.priority === 5 && i.payload.runIds[0] === r.checkRunId)).toBe(true);
+    const rows = await prisma.checkRunSource.findMany({ where: { runId: r.checkRunId } });
+    expect(items.every((i) => i.scheduled && i.priority === 5 && rows.some((row) => row.workItemId === i.id))).toBe(true);
   });
 
   it("two concurrent schedulers produce one run and one set of items", async () => {
@@ -97,7 +98,7 @@ describe("createDailyRun (Brief v1 change 25)", () => {
     const daily = await createDailyRun({ localDate: "2027-01-01" });
     const items = await prisma.workItem.findMany({ where: { type: "source.check" } });
     expect(items).toHaveLength(1);
-    expect(items[0].payload.runIds).toEqual([manual.checkRunId, daily.checkRunId]);
+    expect((await prisma.checkRunSource.findMany({ where: { workItemId: items[0].id } })).map((row) => row.runId).sort()).toEqual([manual.checkRunId, daily.checkRunId].sort());
     fetchState.jobs = [ghJob(1)];
     await drain();
     for (const id of [manual.checkRunId, daily.checkRunId]) {

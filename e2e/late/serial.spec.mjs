@@ -80,7 +80,11 @@ test("R2-5: a scheduled run with no progress for 20+ min is 'stalled': the copy 
   await sql(
     `INSERT INTO "WorkItem" (id, type, payload, "dedupeKey", status, priority, attempts, "maxAttempts", "runAfter", scheduled, "createdAt")
      VALUES ($1,'source.check',$2::jsonb,$3,'QUEUED',5,0,2,(now() AT TIME ZONE 'UTC') + interval '1 day',true,(now() AT TIME ZONE 'UTC') - interval '30 minutes')`,
-    [`${runId}wi`, JSON.stringify({ sourceId: added.source.id, runIds: [runId] }), `check:${added.source.id}`]
+    [`${runId}wi`, JSON.stringify({ sourceId: added.source.id }), `check:${added.source.id}`]
+  );
+  await sql(
+    `INSERT INTO "CheckRunSource" ("runId", "sourceId", state, "workItemId", "createdAt") VALUES ($1,$2,'PENDING',$3,(now() AT TIME ZONE 'UTC') - interval '30 minutes')`,
+    [runId, added.source.id, `${runId}wi`]
   );
   try {
     expect((await c.get("/api/today")).json.todayRun.state).toBe("stalled");

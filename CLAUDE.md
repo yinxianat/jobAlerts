@@ -13,7 +13,7 @@ CareerPlans watches companies the user chooses, reports fresh matching job openi
 | `PLANS/reference/` | Docs from earlier projects (Leeway, AhaReading). **Best-practice references only**, not specs | See `PLANS/reference/README.md` |
 | `~/Projects/AhaReading` | Working reference implementation on the same stack | **Read-only.** Copy patterns, never edit |
 
-The current status is in each file's header. As of 2026-11-27, **nothing is built**. The plan is a draft awaiting owner review, and the TEAM-BRIEF must pass a pre-build review by Security and the Lead before builders start.
+The current status is in each file's header. **Phase 1a is built and shipped** (PO 9.0/10). **Phase 2 is next, with S-1 first** (owner decision 2026-12-03); the Ask assistant (1b) moves after phase 2. The phase 2 brief is the last section of `PLANS/TEAM-BRIEF.md` and must pass the pre-build review before builders start. `README.md` and `docs/TECHNICAL.md` explain the built system.
 
 ## Rules (non-negotiable)
 

@@ -59,7 +59,21 @@ Outside production, those local-only switches still take effect **only when `BAS
 
 The database session is pinned to UTC (`db.js` passes `-c TimeZone=UTC`), so DB-side defaults and raw `now()` agree with Prisma's UTC timestamps.
 
-## 5. After the first deploy
+## 5. One-time release steps
+
+### S-1: run-sources join table (phase 2, stage 2a; migration `20261203223138_s1_run_sources`)
+
+This release changes how check runs track their sources (`CheckRunSource`, `MatchLink`). The migration backfills runs that are still in flight from the old `payload.runIds` JSON. An old worker running next to the new schema would record checks for no run, so **for this one release, old and new workers must not overlap**:
+
+1. **Pick the time.** Never deploy between **05:45 and 07:30 Pacific**: the 06:00 daily run must not be in flight.
+2. **Stop the worker service** (Railway → worker → *Remove* the active deployment, or scale it to 0). Wait until its log shows `[worker] stopped; re-queued N item(s)`.
+3. **Deploy web.** Its pre-deploy step runs `npx prisma migrate deploy`, which applies the migration and its backfill.
+4. **Start the new worker** (redeploy the worker service on the same commit). It waits for migrations, then claims work.
+5. **Check:** `/admin` → Overview shows no run stuck "checking". A run started by the old web process during the switch (Check now, Add company) without rows finishes through the sweep within 30 minutes (`RUN_SWEEP_AGE_MS`), with its missing pages counted as failed.
+
+Later releases go back to the normal overlap, since every migration after this one is additive again.
+
+## 6. After the first deploy
 
 1. Open `/api/health` and confirm `status: "ok"` or an expected `degraded`.
 2. Register with an address listed in `ADMIN_EMAILS`. It's promoted to admin when you verify it.

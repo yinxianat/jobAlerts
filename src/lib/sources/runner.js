@@ -10,7 +10,9 @@
  *   `redirected_away` from a plain `not_found`.
  * - SUSPICIOUS: 0 jobs after ≥ 1, or an ≥ 80% drop from ≥ 5. The same drop on 3 consecutive
  *   daily complete checks is accepted automatically on the next one (Brief v1 change 5). An
- *   admin "accept drop" re-check skips only the drop rule and is audited.
+ *   admin "accept drop" re-check skips only the drop rule and is audited. The last drop's counts
+ *   live in `lastDropFrom`/`lastDropTo` (S-2, ENG-R1-12); `lastErrorDetail` keeps the
+ *   `drop:a->b` text for the admin portal only, and nothing parses it.
  */
 import prisma from "../db.js";
 import { logger } from "../logger.js";
@@ -40,12 +42,20 @@ export function judgeResult(previousCount, result) {
   return "OK";
 }
 
-const DROP_DETAIL = /^drop:(\d+)->(\d+)$/;
+/** The source's last suspicious drop (S-2), or null. @param {object} source @returns {{from:number, to:number}|null} */
+function lastDrop(source) {
+  if (source.lastErrorCode !== "suspicious_drop" || source.lastDropFrom == null || source.lastDropTo == null) return null;
+  return { from: source.lastDropFrom, to: source.lastDropTo };
+}
 
-/** @param {string|null} detail @returns {{from:number, to:number}|null} */
-function parseDrop(detail) {
-  const m = DROP_DETAIL.exec(detail ?? "");
-  return m ? { from: Number(m[1]), to: Number(m[2]) } : null;
+/**
+ * Whether a check counts as daily: any run it serves is SCHEDULED. Explicit `runIds` (callers
+ * that know their runs) or the runs whose CheckRunSource rows point at `workItemId` (S-1, ENG-P2-5).
+ */
+async function isDailyCheck({ runIds, workItemId }) {
+  if (runIds.length) return (await prisma.checkRun.count({ where: { id: { in: runIds }, trigger: "SCHEDULED" } })) > 0;
+  if (!workItemId) return false;
+  return (await prisma.checkRunSource.count({ where: { workItemId, run: { trigger: "SCHEDULED" } } })) > 0;
 }
 
 /**
@@ -104,7 +114,7 @@ export async function recordFailure(source, err, { localDate }) {
 }
 
 async function recordSuspicious(source, { from, to, daily, complete }) {
-  const prior = source.lastErrorCode === "suspicious_drop" ? parseDrop(source.lastErrorDetail) : null;
+  const prior = lastDrop(source);
   const same = prior && prior.from === from && prior.to === to;
   // The streak counts daily complete checks only; manual checks leave it alone.
   const streak = daily && complete ? (same ? source.sameDropStreak + 1 : 1) : source.sameDropStreak;
@@ -116,7 +126,9 @@ async function recordSuspicious(source, { from, to, daily, complete }) {
       ...(source.status !== "NEEDS_ATTENTION" ? { statusSince: now } : {}),
       lastCheckedAt: now,
       lastErrorCode: "suspicious_drop",
-      lastErrorDetail: `drop:${from}->${to}`,
+      lastErrorDetail: `drop:${from}->${to}`, // display only (admin portal)
+      lastDropFrom: from,
+      lastDropTo: to,
       sameDropStreak: streak,
     },
   });
@@ -125,9 +137,11 @@ async function recordSuspicious(source, { from, to, daily, complete }) {
 /**
  * Check one source and apply the result.
  * @param {string} sourceId
- * @param {{runId?:string, runIds?:string[], signal?:AbortSignal, finalAttempt?:boolean, acceptDrop?:boolean,
+ * @param {{workItemId?:string, runId?:string, runIds?:string[], signal?:AbortSignal, finalAttempt?:boolean, acceptDrop?:boolean,
  *   actorId?:string|null, localDate?:string, fetcher?:Function, deadlineAt?:number,
  *   onDiff?:(tx:object, ids:{newIds:string[], changedIds:string[]})=>Promise<void>}} [options]
+ *   `workItemId`: the `source.check` item, whose runs (CheckRunSource) decide whether this is a
+ *   daily check; `runId`/`runIds` name the runs directly instead.
  *   `finalAttempt` false defers a retryable failure to the queue; `fetcher` is a test seam;
  *   `deadlineAt` lets a paging adapter stop early with complete:false (ENG-R1-8); `onDiff` runs
  *   inside the diff transaction, so follow-up work commits with the postings (R2-7).
@@ -135,7 +149,7 @@ async function recordSuspicious(source, { from, to, daily, complete }) {
  *   deferred?:boolean, retryable?:boolean, httpStatus?:number|null, jobCount?:number|null, complete?:boolean,
  *   durationMs:number, matchPostingIds:string[], vars?:object}>}
  */
-export async function checkSource(sourceId, { runId, runIds, signal, finalAttempt = true, acceptDrop = false, actorId = null, localDate, fetcher = politeFetch, deadlineAt, onDiff } = {}) {
+export async function checkSource(sourceId, { workItemId, runId, runIds, signal, finalAttempt = true, acceptDrop = false, actorId = null, localDate, fetcher = politeFetch, deadlineAt, onDiff } = {}) {
   const started = Date.now();
   const checkStartedAt = new Date(started);
   const day = localDate ?? toLocalDate();
@@ -159,8 +173,7 @@ export async function checkSource(sourceId, { runId, runIds, signal, finalAttemp
     return { outcome: "FAILED", errorCode: err.code, retryable: err.retryable, httpStatus: err.httpStatus ?? null, durationMs, vars: err.vars, ...empty };
   }
 
-  const ids = runIds ?? (runId ? [runId] : []);
-  const daily = ids.length ? (await prisma.checkRun.count({ where: { id: { in: ids }, trigger: "SCHEDULED" } })) > 0 : false;
+  const daily = await isDailyCheck({ runIds: runIds ?? (runId ? [runId] : []), workItemId });
   const from = source.lastJobCount ?? 0;
   const to = result.jobs.length;
   let verdict = judgeResult(source.lastJobCount, result);
@@ -170,8 +183,8 @@ export async function checkSource(sourceId, { runId, runIds, signal, finalAttemp
     closeReason = "ADMIN_ACCEPTED_DROP";
   }
   if (verdict === "SUSPICIOUS" && daily && result.complete && source.sameDropStreak >= AUTO_ACCEPT_AFTER) {
-    const prior = parseDrop(source.lastErrorDetail);
-    if (source.lastErrorCode === "suspicious_drop" && prior && prior.from === from && prior.to === to) verdict = "OK";
+    const prior = lastDrop(source);
+    if (prior && prior.from === from && prior.to === to) verdict = "OK";
   }
   if (verdict === "SUSPICIOUS") {
     await recordSuspicious(source, { from, to, daily, complete: result.complete });

@@ -41,6 +41,9 @@ export function createScheduler({ hooks } = {}) {
         try {
           const result = await prisma.$transaction((tx) => h.createDailyRun({ localDate: today, tx }), RUN_TX);
           out.dailyRun = result?.created ? "created" : "exists";
+          if (result?.created && typeof h.afterDailyRunCommitted === "function") {
+            await h.afterDailyRunCommitted({ checkRunId: result.checkRunId }).catch((err) => logger.error("worker", "Daily run re-check failed", { localDate: today, detail: err?.message }));
+          }
         } catch (err) {
           out.dailyRun = "skipped";
           logger.error("worker", "Daily run could not be created", { localDate: today, detail: err?.message });

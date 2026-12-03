@@ -21,7 +21,8 @@ describe("R3-9 sweep timing (ENG-R2L-2)", () => {
     expect(shortestStaleLockMs()).toBeLessThan(5 * 60_000);
     const { source } = await makeSource();
     const run = await runAged(5 * 60_000);
-    await prisma.workItem.create({ data: { type: "source.check", payload: { sourceId: source.id, runIds: [run.id] }, status: "FAILED", errorCode: "work_timeout", finishedAt: new Date() } });
+    const item = await prisma.workItem.create({ data: { type: "source.check", payload: { sourceId: source.id }, status: "FAILED", errorCode: "work_timeout", finishedAt: new Date() } });
+    await prisma.checkRunSource.create({ data: { runId: run.id, sourceId: source.id, workItemId: item.id } });
     const out = await sweepUnfinishedRuns();
     expect(out.repaired).toBe(1);
     expect(await prisma.sourceCheck.findFirst({ where: { runId: run.id } })).toMatchObject({ outcome: "FAILED", errorCode: "timeout" });
@@ -39,7 +40,8 @@ describe("R3-9 sweep timing (ENG-R2L-2)", () => {
   it("a run newer than the stale-lock time is left alone (a worker may still hold its item)", async () => {
     const { source } = await makeSource();
     const run = await runAged(10_000);
-    await prisma.workItem.create({ data: { type: "source.check", payload: { sourceId: source.id, runIds: [run.id] }, status: "FAILED", errorCode: "server_error", finishedAt: new Date() } });
+    const item = await prisma.workItem.create({ data: { type: "source.check", payload: { sourceId: source.id }, status: "FAILED", errorCode: "server_error", finishedAt: new Date() } });
+    await prisma.checkRunSource.create({ data: { runId: run.id, sourceId: source.id, workItemId: item.id } });
     expect((await sweepUnfinishedRuns()).repaired).toBe(0);
   });
 });

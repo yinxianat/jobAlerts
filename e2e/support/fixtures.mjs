@@ -4,7 +4,7 @@
  * - `api(token)`: a tiny same-origin JSON client for a session token (sends Origin, per CSRF rules).
  * - addCompany(): probe → poll → POST /api/companies → wait until the first check run is done.
  * - forceCheck(): enqueue a real manual check of one source without the in-memory Check now
- *   limiter (inserts the same CheckRun + source.check WorkItem that createRunWithChecks does).
+ *   limiter (inserts the same CheckRun, CheckRunSource row and source.check WorkItem that createRunWithChecks does).
  */
 import { test as base, expect } from "@playwright/test";
 import { randomBytes } from "node:crypto";
@@ -92,17 +92,24 @@ export async function forceCheck(client, userId, sourceId) {
     `INSERT INTO "CheckRun" (id, trigger, "requestedById", "localDate", status, matching, "sourcesTotal", "createdAt") VALUES ($1,'MANUAL',$2,$3,'QUEUED','pending',1,(now() AT TIME ZONE 'UTC'))`,
     [runId, userId, today]
   );
-  // Adopt an active check if there is one (as the app does); else enqueue a new one.
-  const adopted = await sql(
-    `UPDATE "WorkItem" SET payload = jsonb_set(payload,'{runIds}', COALESCE(payload->'runIds','[]'::jsonb) || to_jsonb($2::text))
-     WHERE "dedupeKey" = $1 AND status IN ('QUEUED','RUNNING') AND COALESCE((payload->>'sealed')::boolean,false) = false RETURNING id`,
-    [`check:${sourceId}`, runId]
+  // Join an active check if there is one (as the app does: a PENDING CheckRunSource row pointing at it, S-1);
+  // else enqueue a new one and point the row at it.
+  const joined = await sql(
+    `WITH active AS (SELECT id FROM "WorkItem" WHERE "dedupeKey" = $1 AND status IN ('QUEUED','RUNNING') FOR SHARE)
+     INSERT INTO "CheckRunSource" ("runId", "sourceId", state, "workItemId", "createdAt")
+     SELECT $2, $3, 'PENDING', id, (now() AT TIME ZONE 'UTC') FROM active RETURNING "workItemId"`,
+    [`check:${sourceId}`, runId, sourceId]
   );
-  if (adopted.length === 0) {
+  if (joined.length === 0) {
+    const itemId = uid("wi");
     await sql(
       `INSERT INTO "WorkItem" (id, type, payload, "dedupeKey", status, priority, attempts, "maxAttempts", "runAfter", scheduled, "createdAt")
        VALUES ($1,'source.check',$2::jsonb,$3,'QUEUED',2,0,2,(now() AT TIME ZONE 'UTC'),false,(now() AT TIME ZONE 'UTC'))`,
-      [uid("wi"), JSON.stringify({ sourceId, runIds: [runId] }), `check:${sourceId}`]
+      [itemId, JSON.stringify({ sourceId }), `check:${sourceId}`]
+    );
+    await sql(
+      `INSERT INTO "CheckRunSource" ("runId", "sourceId", state, "workItemId", "createdAt") VALUES ($1,$2,'PENDING',$3,(now() AT TIME ZONE 'UTC'))`,
+      [runId, sourceId, itemId]
     );
   }
   return runId;

@@ -2,17 +2,19 @@
  * Scheduler hooks called by Platform's tick (src/lib/jobs/scheduler.js; Brief v1 change 25).
  * `createDailyRun` creates the day's run **and** every source.check item inside the caller's
  * transaction, keyed `daily:<localDate>`, so two schedulers (a deploy overlap) make one run, and
- * a crash can never leave a run without its items. Active checks are adopted, not duplicated.
+ * a crash can never leave a run without its items. Active checks are joined (a CheckRunSource row
+ * points at them), not duplicated (S-1).
  */
 import prisma from "../../db.js";
 import { enqueue } from "../queue.js";
-import { activeSourceIds, createRunWithChecks, sweepUnfinishedRuns } from "../../sources/runs.js";
+import { activeSourceIds, createRunWithChecks, finishRunIfDone, sweepUnfinishedRuns } from "../../sources/runs.js";
 import { PRIORITY, WORK_TYPES } from "../../catalog/index.js";
 import { RUN_TX } from "../../timeouts.js";
 
 /**
  * @param {{localDate:string, tx?:object}} input `tx` is the scheduler's transaction; without it
- *   one is opened here
+ *   one is opened here. With `tx`, the caller re-evaluates the run after its commit
+ *   (`finishRunIfDone`), as the scheduler does.
  * @returns {Promise<{checkRunId:string, created:boolean}>}
  */
 export async function createDailyRun({ localDate, tx }) {
@@ -22,7 +24,20 @@ export async function createDailyRun({ localDate, tx }) {
     const r = await createRunWithChecks({ db, trigger: "SCHEDULED", localDate, sourceIds, scheduleKey: `daily:${localDate}` });
     return { checkRunId: r.checkRunId, created: r.created };
   };
-  return tx ? run(tx) : prisma.$transaction(run, RUN_TX);
+  if (tx) return run(tx);
+  const out = await prisma.$transaction(run, RUN_TX);
+  if (out.created) await finishRunIfDone(out.checkRunId);
+  return out;
+}
+
+/**
+ * Re-evaluate a run once the transaction that created it has committed (S-1): a match item of a
+ * check it joined may have finished while that transaction was open.
+ * @param {{checkRunId:string}} input
+ * @returns {Promise<void>}
+ */
+export async function afterDailyRunCommitted({ checkRunId }) {
+  await finishRunIfDone(checkRunId);
 }
 
 /**

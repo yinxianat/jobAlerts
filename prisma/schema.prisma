@@ -93,6 +93,12 @@ enum RunStatus {
   FAILED
 }
 
+// S-1 (phase 2, ENG-P2-2): one row per (run, source); PENDING until the check settles it.
+enum RunSourceState {
+  PENDING
+  DONE
+}
+
 enum CheckOutcome {
   OK
   SUSPICIOUS
@@ -274,6 +280,8 @@ model CompanySource {
   consecutiveFailures Int          @default(0) // at most +1 per localDate
   lastFailureDate     String? // localDate of the last increment
   sameDropStreak      Int          @default(0) // consecutive daily suspicious drops (Brief v1 change 5)
+  lastDropFrom        Int? // S-2: the last suspicious drop's job counts (read only while lastErrorCode = suspicious_drop)
+  lastDropTo          Int?
   lastErrorCode       String?
   lastErrorDetail     String? // redacted, <= 500 chars
   verifiedAt          DateTime?
@@ -284,9 +292,10 @@ model CompanySource {
   createdAt           DateTime     @default(now())
   company             Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
-  postings JobPosting[]
-  checks   SourceCheck[]
-  watches  SourceWatch[]
+  postings   JobPosting[]
+  checks     SourceCheck[]
+  watches    SourceWatch[]
+  runSources CheckRunSource[]
 
   @@unique([platform, platformKey])
   @@index([companyId])
@@ -321,11 +330,11 @@ model SourceWatch {
 }
 
 model FlagDismissal {
-  userId             String
-  sourceId           String
-  untilRunLocalDate  String // hidden until a run with a later localDate
-  createdAt          DateTime @default(now())
-  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId            String
+  sourceId          String
+  untilRunLocalDate String // hidden until a run with a later localDate
+  createdAt         DateTime @default(now())
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, sourceId])
 }
@@ -333,25 +342,27 @@ model FlagDismissal {
 // ─── Checks and postings (shared) ───
 
 model CheckRun {
-  id                String      @id @default(cuid())
+  id                String           @id @default(cuid())
   trigger           RunTrigger
-  scheduleKey       String?     @unique // "daily:<localDate>" for SCHEDULED; null for MANUAL
+  scheduleKey       String?          @unique // "daily:<localDate>" for SCHEDULED; null for MANUAL
   requestedById     String?
   companyId         String? // manual run for one company
   localDate         String // in SCHEDULE_TIMEZONE
-  status            RunStatus   @default(QUEUED)
-  matching          String      @default("pending") // "pending" | "done" (Brief v1 change 42)
-  sourcesTotal      Int         @default(0)
-  sourcesOk         Int         @default(0)
-  sourcesFailed     Int         @default(0)
-  sourcesSuspicious Int         @default(0)
-  sourcesSkipped    Int         @default(0)
-  newPostings       Int         @default(0)
-  closedPostings    Int         @default(0)
+  status            RunStatus        @default(QUEUED)
+  matching          String           @default("pending") // "pending" | "done" (Brief v1 change 42)
+  sourcesTotal      Int              @default(0)
+  sourcesOk         Int              @default(0)
+  sourcesFailed     Int              @default(0)
+  sourcesSuspicious Int              @default(0)
+  sourcesSkipped    Int              @default(0)
+  newPostings       Int              @default(0)
+  closedPostings    Int              @default(0)
   startedAt         DateTime?
   finishedAt        DateTime?
-  createdAt         DateTime    @default(now())
+  createdAt         DateTime         @default(now())
   checks            SourceCheck[]
+  sources           CheckRunSource[]
+  matchLinks        MatchLink[]
 
   @@index([trigger, localDate])
   @@index([requestedById, createdAt])
@@ -369,11 +380,44 @@ model SourceCheck {
   newCount    Int           @default(0)
   closedCount Int           @default(0)
   durationMs  Int?
+  workItemId  String? // S-1: the source.check item whose result this is; a check is settled once one exists (ENG-P2-2)
   createdAt   DateTime      @default(now())
   run         CheckRun      @relation(fields: [runId], references: [id], onDelete: Cascade)
   source      CompanySource @relation(fields: [sourceId], references: [id], onDelete: Cascade)
 
   @@index([sourceId, createdAt])
+  @@index([runId])
+  @@index([workItemId])
+}
+
+// S-1 (phase 2, ENG-P2-2): a run's sources. Created with the run (bulk insert); a check settles every
+// PENDING row that points at its work item. One check may serve several runs.
+model CheckRunSource {
+  runId         String
+  sourceId      String
+  state         RunSourceState @default(PENDING)
+  workItemId    String? // the source.check item doing (or that did) the work; null for a SKIPPED source
+  sourceCheckId String? // the SourceCheck that settled this row
+  settledAt     DateTime?
+  createdAt     DateTime       @default(now())
+  run           CheckRun       @relation(fields: [runId], references: [id], onDelete: Cascade)
+  source        CompanySource  @relation(fields: [sourceId], references: [id], onDelete: Cascade)
+
+  @@id([runId, sourceId])
+  @@index([workItemId])
+}
+
+// S-1 (phase 2, ENG-P2-3): which runs wait for a match item. match.posting items enqueued in a
+// check's diff transaction get checkItemId; a new watcher's match.watch gets runId. "Pending" is
+// derived from the match item's WorkItem.status, so retries, crashes and cancels need no bookkeeping.
+model MatchLink {
+  matchItemId String    @id
+  checkItemId String?
+  runId       String?
+  item        WorkItem  @relation(fields: [matchItemId], references: [id], onDelete: Cascade)
+  run         CheckRun? @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@index([checkItemId])
   @@index([runId])
 }
 
@@ -426,22 +470,22 @@ model Profile {
 }
 
 model JobMatch {
-  id          String           @id @default(cuid())
-  userId      String
-  postingId   String
-  score       Int
-  reasons     Json
-  method      MatchMethod      @default(RULES)
-  profileHash String
-  status      JobStatus        @default(NEW)
-  statusAt    DateTime         @default(now())
-  notes       String?
-  hidden      Boolean          @default(false) // below threshold or hard-filtered
-  hiddenByUser Boolean         @default(false) // "Hide these for me" (Brief v1 change 5)
-  createdAt   DateTime         @default(now())
-  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  posting     JobPosting       @relation(fields: [postingId], references: [id], onDelete: Cascade)
-  events      JobStatusEvent[]
+  id           String           @id @default(cuid())
+  userId       String
+  postingId    String
+  score        Int
+  reasons      Json
+  method       MatchMethod      @default(RULES)
+  profileHash  String
+  status       JobStatus        @default(NEW)
+  statusAt     DateTime         @default(now())
+  notes        String?
+  hidden       Boolean          @default(false) // below threshold or hard-filtered
+  hiddenByUser Boolean          @default(false) // "Hide these for me" (Brief v1 change 5)
+  createdAt    DateTime         @default(now())
+  user         User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  posting      JobPosting       @relation(fields: [postingId], references: [id], onDelete: Cascade)
+  events       JobStatusEvent[]
 
   @@unique([userId, postingId])
   @@index([userId, status])
@@ -481,6 +525,7 @@ model WorkItem {
   errorMessage  String?
   createdAt     DateTime   @default(now())
   finishedAt    DateTime?
+  matchLink     MatchLink?
 
   @@index([status, runAfter, priority])
   @@index([dedupeKey])

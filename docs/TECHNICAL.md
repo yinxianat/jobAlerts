@@ -10,7 +10,7 @@ How CareerPlans is designed and built: its architecture, data flow, AI integrati
 - **Alternatives rejected:** where a reasonable different choice existed.
 - **Where:** the files to read.
 
-**Status: phase 1a (December 2026).** **Built** means it's in `main` and covered by tests. **Designed** means it's the agreed plan for a later phase and isn't in the code yet.
+**Status: phase 1a shipped; phase 2 in progress (December 2026).** **Built** means it's in `main` and covered by tests. **Designed** means it's the agreed plan for a later phase and isn't in the code yet.
 
 ← Back to the [README](../README.md)
 
@@ -139,6 +139,9 @@ erDiagram
   CompanySource ||--o{ JobPosting : lists
   CompanySource ||--o{ SourceCheck : "check history"
   CheckRun ||--o{ SourceCheck : contains
+  CheckRun ||--o{ CheckRunSource : "one row per source"
+  CompanySource ||--o{ CheckRunSource : ""
+  CheckRun ||--o{ MatchLink : "waits for"
   JobPosting ||--o{ JobMatch : "scored per user"
   JobMatch ||--o{ JobStatusEvent : timeline
 ```
@@ -364,21 +367,40 @@ There are 18 codes in total, including `blocked`, `needs_browser`, `rate_limited
 - *Close postings missing from any successful response:* that would wipe tracked jobs on a partial read.
 - *Let the UI decide "all OK":* the UI doesn't know about incomplete checks, freshness or admin pauses.
 
-### 5.4 When is a run "finished"? (Built, and planned for simplification)
+### 5.4 When is a run "finished"? The S-1 design (Built, phase 2 stage 2a)
 
-**What.** A `CheckRun` is done when every source has a result **and** every matching job linked to the run has finished. Only then are the "new matches" counts trustworthy.
+**What.** A `CheckRun` is done when every source in it has a result **and** every matching job linked to it has finished. Only then are its "new matches" counts trustworthy. This is tracked by two explicit tables instead of JSON inside work items.
 
 **How.**
-- **Adoption:** if a check of the same source is already queued or running, a new run **adopts** it (adds its run id to the item's `payload.runIds`) instead of starting a duplicate fetch.
-- **Terminal failures:** a check that dies on its final attempt, from a crash or timeout or stale lock, records a FAILED result through `recordTerminalFailure`. A run never waits for a check that will never report.
-- **Matching inside the transaction:** the `match.posting` jobs are enqueued **inside the diff transaction**. When a user starts watching a company, their `match.watch` is enqueued **inside the transaction that creates their run**. So a run can't report "done, 0 matches" before the matching work exists.
-- **The sweep:** a sweep every scheduler tick repairs runs whose items died; a run stuck for more than 30 minutes is force-finished. The UI shows "taking longer" at 10 minutes and "stalled" at 20, and re-enables Check now.
+```
+CheckRunSource {runId, sourceId, state PENDING|DONE, workItemId, sourceCheckId}   one row per (run, source)
+MatchLink      {matchItemId, checkItemId?, runId?}                                which match jobs a run waits for
+SourceCheck.workItemId                                                             "this check item has settled"
+```
+1. **Create a run** (`createRunWithChecks`). This takes a fixed number of statements, however many sources there are.
+   - It inserts one PENDING row per source in a single bulk insert.
+   - For each source, the active check is read `FOR SHARE`. If one is running, the row **joins** it (`workItemId = W`). If none is, a check is bulk-enqueued.
+   - If the check has *already* settled, the new row immediately gets a copy of **that check's** result: the result the run actually waited for, not just "whatever is latest".
+   - A user who just started watching a company gets their `match.watch` and its `MatchLink(runId)` in the same transaction.
+2. **Settle a check** (`settleCheck`, called by the handler, the terminal-failure hook and the sweep alike). In one transaction:
+   - lock the work item `FOR UPDATE`;
+   - if a `SourceCheck` with this `workItemId` already exists, stop, so settling is **idempotent**;
+   - otherwise mark every PENDING row with this `workItemId` DONE and write one `SourceCheck` per run.
 
-**Why.** A user who adds a company sees "Found 12 roles, 5 match you". If the run finished before the matching did, that would say "0 match you", which is a lie. This exact bug, an account joining a company another account had checked minutes earlier, was found while verifying round 2.
+   The `match.posting` jobs from the diff are linked with `MatchLink(checkItemId = W)`. That means any run that joined W inherits them automatically, even a late one.
+3. **Matching pending** is *derived*, not counted. A run still waits while any match job linked by `runId = R`, or by a `checkItemId` among its rows' work items, is QUEUED or RUNNING. Retries, crashes and cancellations need no bookkeeping, because the work item's own status is the truth.
+4. **Finish** (`finishRunIfDone`, under a per-run advisory lock): the run has exactly `sourcesTotal` rows, none PENDING, and no pending linked match job. It's called after every settle, and from an `onDone` hook that runs **after** a work item's DONE write commits.
+5. **The sweep** has only two jobs: settle FAILED any row whose work item ended without settling, and force-finish runs stuck longer than 30 minutes. The UI shows "taking longer" at 10 minutes and "stalled" at 20, and re-enables Check now.
 
-**Planned change (Designed, the first task of phase 1b).** The Lead counted **12 cooperating mechanisms** spread across work-item JSON, progress JSON, `SourceCheck` rows and counters. Each is correct, but their interactions caused every round-1 run bug. A `CheckRunSource` join table with an explicit PENDING state per (run, source) replaces adoption, sealing, `copyLatestCheck` and most of the sweep.
+**Why.**
+- **Lock order removes the late-joiner race.** Join takes `FOR SHARE` and settle takes `FOR UPDATE` on the same work item, so a joiner either commits before the settle starts, or sees the settlement. Without that, a run joining a check that was just finishing stayed "checking" forever. A test proves it: removing `FOR SHARE` makes both race tests fail.
+- **Deriving "pending" from work-item status removes counter bugs.** A counter can be decremented twice when a job crashes after its work and retries, or never decremented when a job is cancelled. Reading the status of the linked jobs can't drift.
+- **Simpler to reason about.** The previous design used about 12 cooperating mechanisms spread across JSON payloads, progress JSON and counters: adoption via `payload.runIds`, sealing, `copyLatestCheck`, `progress.finished`, `excludeItemId`, and more. Each was correct, but their interactions caused every round-1 run bug. They're all deleted.
+- **Users see the difference only as correctness.** "Found 12 roles, 5 match you" appears only once the matching has really finished, including for a second account joining a company another account checked minutes earlier.
 
-**Where:** `src/lib/sources/runs.js`, `src/lib/jobs/handlers/source-check.js`, `src/lib/jobs/handlers/match.js`.
+**Deploying this change.** The migration backfills runs that were in flight at deploy time from the old JSON. For this one release, the worker is stopped, then the migration runs, then the worker starts, never between 05:45 and 07:30 PT (`docs/deploy.md` §5).
+
+**Where:** `src/lib/sources/runs.js` (`createRunWithChecks`, `settleCheck`, `finishRunIfDone`, `sweepUnfinishedRuns`), `src/lib/jobs/handlers/{source-check,match}.js`, `src/lib/jobs/queue.js` (`onDone`), `tests/s1-run-sources.test.js`, `tests/s1-dst-worker.test.js`.
 
 ---
 
@@ -1097,7 +1119,7 @@ Read in this order. Each step builds on the one before.
 5. `src/lib/sources/probe.js`: verify before saving (§5.2).
 6. `src/lib/sources/runner.js` → `src/lib/sources/diff.js`: **the core guarantee** (§5.3).
 7. `src/lib/jobs/queue.js` → `src/lib/jobs/worker.js` → `src/lib/jobs/scheduler.js`: background work (§7).
-8. `src/lib/sources/runs.js`: run finishing, the most intricate part (§5.4).
+8. `src/lib/sources/runs.js`: run finishing with `CheckRunSource` and `MatchLink` (§5.4).
 9. `src/lib/matching/rules.js` → `src/lib/matching/service.js`: scoring and fan-out (§6).
 10. `src/lib/tracking/today.js` → `src/lib/client/today-copy.js` → `src/components/today/Today.js`: how data becomes honest words (§5.3, layer 4).
 11. `src/lib/auth/tokens.js` → `src/lib/auth/accounts.js` → `src/lib/auth/sessions.js` → `src/lib/auth/passwords.js`: account security (§8.2–8.3).
@@ -1113,7 +1135,7 @@ Read in this order. Each step builds on the one before.
 |---|---|
 | **Source / hiring page** | One `CompanySource`: a company's job board on one platform (e.g. `greenhouse:acme`) |
 | **Probe** | A one-off check of a pasted URL that detects the platform and counts jobs *before* anything is saved |
-| **Check run** | One `CheckRun`: the daily scheduled run or a manual "Check now", covering one or more sources |
+| **Check run** | One `CheckRun`: the daily scheduled run or a manual "Check now", covering one or more sources (one `CheckRunSource` row each) |
 | **Complete** | The adapter read every page of the board. Only complete OK checks may close postings |
 | **Suspicious** | A successful fetch whose job count dropped implausibly. It changes nothing |
 | **Flag** | A user-visible notice that a source failed or looks wrong, with actions |

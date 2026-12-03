@@ -5,8 +5,8 @@
  *   "WorkItem_dedupe_active" (status QUEUED/RUNNING) plus INSERT … ON CONFLICT DO NOTHING.
  *   User-requested keys must include the requester (`probe:<userId>:…`); only scheduler keys
  *   are global and dated. A finished item never blocks a new one.
- * - Claim increments `attempts` and clears `progressJson` (a retry must not inherit the last
- *   attempt's `finished` mark, ENG-R1-13), uses FOR UPDATE SKIP LOCKED, orders by priority and then
+ * - Claim increments `attempts` and clears `progressJson` (a retry starts with fresh progress,
+ *   ENG-R1-13), uses FOR UPDATE SKIP LOCKED, orders by priority and then
  *   round-robin by user (the requester with fewest running items first). A worker slot can
  *   claim scheduled work only, so the 06:00 run is never starved.
  * - Results are written only WHERE id AND lockedBy = me AND status = RUNNING, so a stale or
@@ -14,9 +14,14 @@
  * - Raw SQL uses (now() AT TIME ZONE 'UTC'): Prisma stores DateTime as UTC `timestamp without time
  *   zone`, and a bare now() would be converted with the session's time zone.
  * - At most MAX_ACTIVE_USER_WORK active user-requested items per user (→ 429).
+ * - After an item's DONE write commits, `complete()` runs that type's done hook (S-1, ENG-P2-3:
+ *   a check run re-evaluates whether it is finished). The hooks are registered by
+ *   src/lib/jobs/handlers/index.js, so the queue never imports domain code.
  */
 import { randomUUID } from "node:crypto";
 import prisma from "../db.js";
+import { logger } from "../logger.js";
+import { redact } from "../redact.js";
 import { MAX_ACTIVE_USER_WORK } from "../limits.js";
 import { workType } from "./catalog.js";
 import { RETRY_BACKOFF_BASE_MS, RETRY_BACKOFF_MAX_MS, USER_WORK_TX, staleLockMs, shortestStaleLockMs } from "../timeouts.js";
@@ -130,6 +135,36 @@ async function enqueueIn(db, type, payload, options) {
   throw new Error("enqueue: dedupe conflict did not settle");
 }
 
+/**
+ * Enqueue many deduped, non-user-initiated items of one type in a single statement (S-1, ENG-R1-7:
+ * no per-item round trips when a run is created). Rows are inserted in ascending dedupeKey order,
+ * so two concurrent callers wait on each other's unique-index entries in the same order and
+ * can't deadlock. An entry whose key already has an active item is skipped, not returned.
+ * @param {object} db a transaction or the client
+ * @param {string} type
+ * @param {{dedupeKey:string, payload:object}[]} entries
+ * @param {{priority?:number, scheduled?:boolean, maxAttempts?:number}} [options]
+ * @returns {Promise<{id:string, dedupeKey:string}[]>} the inserted items
+ */
+export async function enqueueMany(db, type, entries, options = {}) {
+  if (entries.length === 0) return [];
+  const defaults = workType(type);
+  const priority = options.priority ?? defaults.priority;
+  const maxAttempts = options.maxAttempts ?? defaults.maxAttempts;
+  const scheduled = options.scheduled ?? false;
+  const sorted = [...entries].sort((a, b) => (a.dedupeKey < b.dedupeKey ? -1 : a.dedupeKey > b.dedupeKey ? 1 : 0));
+  const ids = sorted.map(() => randomUUID());
+  const keys = sorted.map((e) => e.dedupeKey);
+  const payloads = sorted.map((e) => JSON.stringify(e.payload ?? {}));
+  return db.$queryRaw`
+    INSERT INTO "WorkItem" ("id", "type", "payload", "dedupeKey", "status", "priority", "attempts", "maxAttempts", "runAfter", "requestedById", "scheduled", "createdAt")
+    SELECT e."id", ${type}, e."payload"::jsonb, e."key", 'QUEUED', ${priority}, 0, ${maxAttempts}, (now() AT TIME ZONE 'UTC'), NULL, ${scheduled}, (now() AT TIME ZONE 'UTC')
+    FROM unnest(${ids}::text[], ${keys}::text[], ${payloads}::text[]) WITH ORDINALITY AS e("id", "key", "payload", "n")
+    ORDER BY e."n"
+    ON CONFLICT ("dedupeKey") WHERE "status" IN ('QUEUED', 'RUNNING') DO NOTHING
+    RETURNING "id", "dedupeKey"`;
+}
+
 function normalizeRow(row) {
   return row ? { ...row, attempts: Number(row.attempts), priority: Number(row.priority), maxAttempts: Number(row.maxAttempts) } : null;
 }
@@ -175,8 +210,36 @@ export async function setProgress(id, workerId, progress) {
   return count === 1;
 }
 
+let doneHooks = Object.freeze({});
+
 /**
- * Mark DONE with a result.
+ * Register the per-type hooks `complete()` runs after an item's DONE write commits (S-1). Called
+ * once by src/lib/jobs/handlers/index.js when it loads.
+ * @param {Record<string, (item:{id:string, type:string})=>Promise<void>>} hooks
+ * @returns {void}
+ */
+export function setDoneHooks(hooks) {
+  doneHooks = Object.freeze({ ...hooks });
+}
+
+/**
+ * Run the done hook for an item whose DONE write has committed (S-1, ENG-P2-3: the worker's
+ * `onDone(item)`). Never throws: a run that isn't finished here is finished by the sweep.
+ * @param {{id:string, type:string}} item
+ * @returns {Promise<void>}
+ */
+export async function onDone(item) {
+  const hook = doneHooks[item.type];
+  if (typeof hook !== "function") return;
+  try {
+    await hook(item);
+  } catch (err) {
+    logger.error("worker", "Done hook failed", { type: item.type, id: item.id, detail: redact(err?.message ?? String(err)) });
+  }
+}
+
+/**
+ * Mark DONE with a result, then run the type's done hook (`onDone`) once that write has committed.
  * @param {string} id
  * @param {object} result JSON
  * @param {{workerId?:string}} [options] when given, only this worker's RUNNING item is updated
@@ -184,8 +247,10 @@ export async function setProgress(id, workerId, progress) {
  */
 export async function complete(id, result, { workerId } = {}) {
   const where = { id, status: "RUNNING", ...(workerId ? { lockedBy: workerId } : {}) };
-  const { count } = await prisma.workItem.updateMany({ where, data: { status: "DONE", resultJson: result ?? {}, finishedAt: new Date(), lockedBy: null, errorCode: null, errorMessage: null } });
-  return count === 1;
+  const rows = await prisma.workItem.updateManyAndReturn({ where, data: { status: "DONE", resultJson: result ?? {}, finishedAt: new Date(), lockedBy: null, errorCode: null, errorMessage: null }, select: { id: true, type: true } });
+  if (rows.length !== 1) return false;
+  await onDone(rows[0]);
+  return true;
 }
 
 /**

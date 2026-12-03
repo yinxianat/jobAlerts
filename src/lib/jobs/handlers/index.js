@@ -7,6 +7,8 @@ import { recordTerminalFailure, sourceCheckHandler } from "./source-check.js";
 import { sourceProbeHandler } from "./source-probe.js";
 import { matchPostingHandler, matchRescoreHandler, matchWatchHandler } from "./match.js";
 import { purgeHandler } from "./purge.js";
+import { setDoneHooks } from "../queue.js";
+import { finishRunsForItem } from "../../sources/runs.js";
 
 /** Handler per work type. */
 export const HANDLERS = Object.freeze({
@@ -24,4 +26,22 @@ export const HANDLERS = Object.freeze({
  */
 export const TERMINAL_FAILURE_HOOKS = Object.freeze({
   "source.check": recordTerminalFailure,
+  // A match item that fails for good no longer holds its runs (S-1, ENG-P2-3).
+  "match.posting": finishRunsForItem,
+  "match.watch": finishRunsForItem,
+  "match.rescore": finishRunsForItem,
 });
+
+/**
+ * Hooks the queue's `complete()` runs after an item's DONE write commits, with `(item)` (S-1,
+ * ENG-P2-3: the worker's `onDone`). Each re-evaluates the runs the item belongs to, so a handler
+ * never has to exclude its own still-RUNNING item. Must be idempotent.
+ */
+export const DONE_HOOKS = Object.freeze({
+  "source.check": finishRunsForItem,
+  "match.posting": finishRunsForItem,
+  "match.watch": finishRunsForItem,
+  "match.rescore": finishRunsForItem,
+});
+
+setDoneHooks(DONE_HOOKS);

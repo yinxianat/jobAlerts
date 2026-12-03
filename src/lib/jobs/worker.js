@@ -10,6 +10,8 @@
  *   is polled and aborts the signal too.
  * - Heartbeat every 30 s; scheduler tick and stale-lock recovery every 60 s.
  * - SIGTERM: stop claiming, abort handler signals, wait up to 15 s, re-queue what's left.
+ * - After an item's DONE write commits, its type's done hook runs (`onDone`, from `complete()`;
+ *   S-1): the check runs it belongs to are re-evaluated. A FAILED item runs its terminal hook.
  */
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";

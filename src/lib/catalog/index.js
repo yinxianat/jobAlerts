@@ -19,6 +19,7 @@ export const ENUMS = Object.freeze({
   SourceStatus: e("PENDING", "OK", "BROKEN", "OUTDATED", "PLATFORM_CHANGED", "BLOCKED", "NEEDS_BROWSER", "NEEDS_ATTENTION", "INACTIVE"),
   RunTrigger: e("SCHEDULED", "MANUAL"),
   RunStatus: e("QUEUED", "RUNNING", "DONE", "PARTIAL", "FAILED"),
+  RunSourceState: e("PENDING", "DONE"), // S-1 (phase 2): CheckRunSource.state
   CheckOutcome: e("OK", "SUSPICIOUS", "FAILED", "SKIPPED"),
   Workplace: e("ONSITE", "HYBRID", "REMOTE", "UNKNOWN"),
   Seniority: e("INTERN", "ENTRY", "MID", "SENIOR", "STAFF", "PRINCIPAL", "MANAGER", "DIRECTOR", "EXECUTIVE", "UNKNOWN"),

@@ -44,15 +44,13 @@ async function checkingSourceIds(sourceIds) {
   return new Set(items.map((i) => i.dedupeKey.slice("check:".length)));
 }
 
-/** The caller's sources in a run: those with a SourceCheck in it, plus those whose check item adopted it. */
+/** The caller's sources in a run: those with a SourceCheck in it, plus the run's CheckRunSource rows (S-1, ENG-P2-5). */
 async function mySourcesInRun(runId, activeIds) {
   if (activeIds.length === 0) return { inRun: new Set(), done: new Set(), lastAt: null };
   const checks = await prisma.sourceCheck.findMany({ where: { runId, sourceId: { in: activeIds } }, select: { sourceId: true, createdAt: true } });
-  const items = await prisma.$queryRaw`
-    SELECT "payload"->>'sourceId' AS "sourceId" FROM "WorkItem"
-    WHERE "type" = 'source.check' AND "payload"->'runIds' ? ${runId} AND "payload"->>'sourceId' = ANY(${activeIds}::text[])`;
+  const rows = await prisma.checkRunSource.findMany({ where: { runId, sourceId: { in: activeIds } }, select: { sourceId: true } });
   const done = new Set(checks.map((c) => c.sourceId));
-  const inRun = new Set([...done, ...items.map((i) => i.sourceId)]);
+  const inRun = new Set([...done, ...rows.map((r) => r.sourceId)]);
   const lastAt = checks.reduce((acc, c) => (!acc || c.createdAt > acc ? c.createdAt : acc), null);
   return { inRun, done, lastAt };
 }

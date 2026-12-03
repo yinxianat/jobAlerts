@@ -11,7 +11,7 @@ import { checkRateLimit } from "../rate-limit.js";
 import { localDate } from "../time.js";
 import { FeatureError } from "../catalog/error-codes.js";
 import { PRIORITY, WORK_TYPES } from "../catalog/index.js";
-import { createRunWithChecks, sourceCodeFor } from "./runs.js";
+import { createRunWithChecks, finishRunIfDone, sourceCodeFor } from "./runs.js";
 import { closeForInactiveSource } from "./diff.js";
 import { SOURCE_ERRORS, sourceErrorActions, sourceErrorMessage } from "./errors.js";
 import { RUN_TX } from "../timeouts.js";
@@ -52,8 +52,8 @@ const TRANSIENT = new Set(Object.keys(SOURCE_ERRORS).filter((k) => SOURCE_ERRORS
 function detailVars(source, code, companyName) {
   const vars = { company: companyName };
   if (source.lastErrorCode !== code) return vars;
-  const drop = /^drop:(\d+)->(\d+)$/.exec(source.lastErrorDetail ?? "");
-  if (drop) Object.assign(vars, { from: Number(drop[1]), to: Number(drop[2]) });
+  // S-2: the drop's counts are columns; the `drop:a->b` detail text is display-only.
+  if (code === "suspicious_drop" && source.lastDropFrom != null && source.lastDropTo != null) Object.assign(vars, { from: source.lastDropFrom, to: source.lastDropTo });
   const host = /^host:(.+)$/.exec(source.lastErrorDetail ?? "");
   if (host) vars.host = host[1];
   return vars;
@@ -143,6 +143,8 @@ export async function startManualRun({ userId, sourceIds, companyId = null, matc
       }),
     RUN_TX
   );
+  // A match item of a joined check may have finished while the run's transaction was open (S-1).
+  await finishRunIfDone(r.checkRunId);
   return { checkRunId: r.checkRunId, matchWorkItemId: r.matchWorkItemId };
 }
 
@@ -342,6 +344,7 @@ export async function acceptDrop(user, sourceId) {
       (db) => createRunWithChecks({ db, trigger: "MANUAL", localDate: localDate(), sourceIds: [sourceId], requestedById: user.id, companyId: source.companyId, payloadExtra: { acceptDrop: true, actorId: user.id } }),
       RUN_TX
     );
+    await finishRunIfDone(r.checkRunId);
     return { mode: "recheck", checkRunId: r.checkRunId };
   }
   const { count } = await prisma.jobMatch.updateMany({ where: { userId: user.id, hiddenByUser: false, posting: { sourceId, closedAt: null } }, data: { hiddenByUser: true } });

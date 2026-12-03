@@ -3,11 +3,12 @@
  * - A global pause sets CompanySource.adminPausedAt: no daily or manual check runs it, whatever
  *   its watchers say (Features' createDailyRun filters `adminPausedAt IS NULL`).
  * - "Re-run failed" checks a run's FAILED and SUSPICIOUS sources again as a new MANUAL run,
- *   through Features' createRunWithChecks, so dedupe and adoption behave exactly as for Check now.
+ *   through Features' createRunWithChecks, so dedupe and joining active checks behave exactly as
+ *   for Check now.
  */
 import prisma from "../db.js";
 import { localDate } from "../time.js";
-import { createRunWithChecks } from "../sources/runs.js";
+import { createRunWithChecks, finishRunIfDone } from "../sources/runs.js";
 import { RUN_TX } from "../timeouts.js";
 
 
@@ -47,5 +48,6 @@ export async function rerunFailedSources({ runId, actorId }) {
     await tx.adminAudit.create({ data: { actorId, action: "run.rerun_failed", targetType: "CheckRun", targetId: runId, detailJson: { newRunId: r.checkRunId, sources: live.length } } });
     return r;
   }, RUN_TX);
+  await finishRunIfDone(created.checkRunId); // S-1: re-evaluate once the run's rows are committed
   return { ok: true, checkRunId: created.checkRunId, sources: live.length, skippedPaused: candidates.length - live.length };
 }

@@ -126,7 +126,7 @@ test.describe("core guarantee", () => {
     expect(a.sourcesOk + c.sourcesOk).toBe(2);
     const [{ n }] = await sql(`SELECT count(*)::int AS n FROM "JobPosting" WHERE "sourceId" = $1`, [added.source.id]);
     expect(n).toBe(4);
-    const [{ items }] = await sql(`SELECT count(*)::int AS items FROM "WorkItem" WHERE type = 'source.check' AND (payload->'runIds' ? $1 OR payload->'runIds' ? $2)`, [r1, r2]);
+    const [{ items }] = await sql(`SELECT count(DISTINCT "workItemId")::int AS items FROM "CheckRunSource" WHERE "runId" IN ($1, $2)`, [r1, r2]);
     expect(items).toBe(1);
   });
 

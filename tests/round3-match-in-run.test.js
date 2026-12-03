@@ -91,7 +91,7 @@ describe("R3-1 the watcher's match.watch is part of the run", () => {
     expect(run.finishedAt).toBeNull();
     const item = await prisma.workItem.findUnique({ where: { id: out.matchWorkItemId } });
     expect(item).toMatchObject({ type: "match.watch", status: "QUEUED" });
-    expect(item.payload.runIds).toEqual([runId]);
+    expect(await prisma.matchLink.findUnique({ where: { matchItemId: item.id } })).toMatchObject({ runId });
 
     await drain();
     run = await prisma.checkRun.findUnique({ where: { id: runId } });
@@ -120,7 +120,7 @@ describe("R3-1 the watcher's match.watch is part of the run", () => {
     race.beforeOutsideMatchEnqueue = finishCheck;
     const out = await addCompany(b, { probeWorkItemId: (await probeFor(b, source)).id });
     const runId = out.firstCheckRunId;
-    expect((await prisma.workItem.findUnique({ where: { id: running.id } })).payload.runIds).toContain(runId);
+    expect(await prisma.checkRunSource.findUnique({ where: { runId_sourceId: { runId, sourceId: source.id } } })).toMatchObject({ workItemId: running.id });
     await finishCheck(); // the adopted check records B's run before B's match.watch runs
 
     let run = await prisma.checkRun.findUnique({ where: { id: runId } });
@@ -143,14 +143,14 @@ describe("R3-1 the watcher's match.watch is part of the run", () => {
     await watch(b, source);
     const added = await addCompanySource(b, source.companyId, { probeWorkItemId: (await probeFor(b, other.source)).id });
     const addedItem = await prisma.workItem.findUnique({ where: { id: added.matchWorkItemId } });
-    expect(addedItem.payload.runIds).toEqual([added.firstCheckRunId]);
+    expect(await prisma.matchLink.findUnique({ where: { matchItemId: addedItem.id } })).toMatchObject({ runId: added.firstCheckRunId });
     expect((await prisma.checkRun.findUnique({ where: { id: added.firstCheckRunId } })).finishedAt).toBeNull();
 
     const third = await makeSource({ platformKey: "acme-three" });
     await prisma.companySource.update({ where: { id: third.source.id }, data: { companyId: source.companyId, lastOkAt: new Date() } });
     const replaced = await replaceSource(b, other.source.id, (await probeFor(b, third.source)).id);
     const replacedItem = await prisma.workItem.findUnique({ where: { id: replaced.matchWorkItemId } });
-    expect(replacedItem.payload.runIds).toEqual([replaced.checkRunId]);
+    expect(await prisma.matchLink.findUnique({ where: { matchItemId: replacedItem.id } })).toMatchObject({ runId: replaced.checkRunId });
     expect((await prisma.checkRun.findUnique({ where: { id: replaced.checkRunId } })).finishedAt).toBeNull();
     await drain();
     for (const id of [added.firstCheckRunId, replaced.checkRunId]) {

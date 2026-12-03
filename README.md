@@ -120,8 +120,8 @@ See **[docs/deploy.md](docs/deploy.md)**. It covers two Railway services (web + 
 | Phase | Scope | Status |
 |---|---|---|
 | **1a** | Accounts, companies, daily checks, Today, job tracking, admin | ✅ Done |
-| 1b | Simpler run tracking (a join table), then **Ask**: an AI assistant on every page that proposes actions you confirm | Next |
-| 2 | Find a company by name with AI research (sector, pension, verified hiring pages), more platforms (Workday, Workable…) | Planned |
+| **2** | **Now.** First S-1 (simpler, safer run tracking with a join table), then find a company by name with AI research, company facts (sector, pension) with sources, "find a fresh link", Workday/Workable and generic careers pages, AI judging borderline matches | 🔨 In progress |
+| 1b | **Ask**: an AI assistant on every page that proposes actions you confirm (moved after phase 2) | Planned |
 | 3 | **Company Prep**: what each target company looks for, its hiring trend, its interview process, and your skill gaps | Planned |
 | 4 | **Interview Practice**: question bank, flashcards, AI feedback, mock interviews, Story Bank with English polish, voice | Planned |
 | 5 | **Career Coach**: career scenarios, roadmaps, and Market Pulse from the postings CareerPlans collects | Planned |
