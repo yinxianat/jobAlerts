@@ -99,7 +99,12 @@ describe("platform config", () => {
 
   it("railway.json runs migrations pre-deploy with the /api/health check", () => {
     const cfg = JSON.parse(readFileSync("railway.json", "utf8"));
-    expect(cfg.deploy).toMatchObject({ healthcheckPath: "/api/health", preDeployCommand: ["npx prisma migrate deploy"] });
+    expect(cfg.deploy).toMatchObject({ healthcheckPath: "/api/health", preDeployCommand: ["npm run db:deploy"] });
+    // The chain must end in prisma migrate deploy, and start must run it again as a safety net.
+    const pkg = JSON.parse(readFileSync("package.json", "utf8"));
+    expect(pkg.scripts["db:deploy"]).toBe("node scripts/db-deploy.mjs");
+    expect(pkg.scripts.start).toMatch(/^npm run db:deploy && next start$/);
+    expect(readFileSync("scripts/db-deploy.mjs", "utf8")).toMatch(/"prisma",\s*"migrate",\s*"deploy"/);
   });
 
   it("prisma validate passes", () => {

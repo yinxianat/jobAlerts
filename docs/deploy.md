@@ -9,9 +9,33 @@ CareerPlans runs as **two services from one repository and one Postgres database
 
 Both run **Node 24** (`.nvmrc` is `24`; `package.json` requires `>= 22.18` because the worker loads the generated Prisma `.ts` client with Node's built-in type stripping).
 
-## 1. Postgres
+## 1. Postgres (the database is NOT created automatically)
 
-Add a Railway Postgres service. Reference its `DATABASE_URL` from both `web` and `worker`.
+Railway doesn't add a database for you. Do this once, before the first deploy:
+
+1. In the Railway project: **+ New → Database → Add PostgreSQL**. Wait until it shows **Active**.
+2. On the **web** service: **Variables → New Variable** → `DATABASE_URL` = `${{Postgres.DATABASE_URL}}`. Use your database service's exact name if it isn't "Postgres"; the name is case-sensitive.
+3. Do the same on the **worker** service.
+4. **Redeploy web.** Its pre-deploy step runs `npm run db:deploy` (`scripts/db-deploy.mjs`), which:
+   - checks `DATABASE_URL` and prints how to fix it if it's missing, unresolved (`${{…}}` left literal) or pointing at localhost;
+   - runs `prisma migrate deploy`, which **creates every table** on an empty database and applies new migrations;
+   - verifies every migration is applied, then logs `[db-deploy] OK: N migrations applied, M tables in host:port/db`.
+
+   It never prints the password.
+
+**Safety net:** `npm run start` runs `db:deploy` again before `next start`, so the tables are created even if the web service isn't using `railway.json` (for example, the dashboard's config-file path points elsewhere). Prisma takes a Postgres advisory lock, so running it twice is safe.
+
+**Troubleshooting "no tables / no database":**
+
+| Deploy log shows | Cause | Fix |
+|---|---|---|
+| `[db-deploy] FAILED: DATABASE_URL is not set` | No Postgres service, or no variable on web | Steps 1–2 above |
+| `…still contains a literal ${{…}}` | The reference name doesn't match the DB service | Use the exact service name |
+| `…points at localhost` | A local URL was pasted into Railway | Use the `${{Postgres.DATABASE_URL}}` reference |
+| `prisma migrate deploy did not succeed` | The DB isn't Active yet, or the wrong DB | Wait for Postgres to be Active, then redeploy web |
+| No `[db-deploy]` lines at all | The service isn't building from this repo, or the start command was overridden | Settings: clear any custom start/pre-deploy command, and set the config file to `railway.json` |
+
+The **worker** never migrates. It waits, logging `waiting_for_migrations`, until web has applied them.
 
 ## 2. The web service
 
