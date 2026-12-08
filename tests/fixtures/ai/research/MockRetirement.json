@@ -1,0 +1,90 @@
+{
+  "purpose": "Lead 'MockPension401k' (renamed to match ^Mock[A-Z][a-z]+$): only a 401(k) is offered; the model claims a pension. Result must be NONE/UNKNOWN, never DEFINED_BENEFIT.",
+  "gatherBlocks": [
+    {
+      "type": "server_tool_use",
+      "id": "srvtoolu_mock007",
+      "name": "web_search",
+      "input": {
+        "query": "MockRetirement benefits"
+      }
+    },
+    {
+      "type": "web_search_tool_result",
+      "tool_use_id": "srvtoolu_mock007",
+      "content": [
+        {
+          "type": "web_search_result",
+          "url": "https://mock-careers.test/retirement/benefits",
+          "title": "Benefits",
+          "encrypted_content": "ZW5jcnlwdGVk",
+          "page_age": null
+        }
+      ]
+    },
+    {
+      "type": "server_tool_use",
+      "id": "srvtoolu_mock008",
+      "name": "web_fetch",
+      "input": {
+        "url": "https://mock-careers.test/retirement/benefits"
+      }
+    },
+    {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "srvtoolu_mock008",
+      "content": {
+        "type": "web_fetch_result",
+        "url": "https://mock-careers.test/retirement/benefits",
+        "retrieved_at": "2026-12-03T12:00:00Z",
+        "content": {
+          "type": "document",
+          "title": "Benefits at Mock Retirement",
+          "citations": null,
+          "source": {
+            "type": "text",
+            "media_type": "text/plain",
+            "data": "Employees of Mock Retirement Co. may join our 401(k) retirement plan with a four percent company match after ninety days of service."
+          }
+        }
+      }
+    },
+    {
+      "type": "text",
+      "text": "They offer a 401(k)."
+    }
+  ],
+  "extractJson": {
+    "company.search": {
+      "candidates": [
+        {
+          "name": "Mock Retirement",
+          "website": null,
+          "hqCity": null,
+          "hqState": null,
+          "sectorGuess": "PRIVATE",
+          "hiringPageUrls": [],
+          "usajobsAgencyCode": null,
+          "whyThisOne": "Mock Retirement matches the name you typed.",
+          "sourceUrls": [
+            "https://mock-careers.test/retirement/benefits"
+          ]
+        }
+      ]
+    },
+    "company.facts": {
+      "facts": [
+        {
+          "field": "pension",
+          "value": "DEFINED_BENEFIT",
+          "evidence": "Employees of Mock Retirement Co. may join our 401(k) retirement plan with a four percent company match",
+          "sourceUrl": "https://mock-careers.test/retirement/benefits",
+          "confidence": "high"
+        }
+      ]
+    },
+    "source.relink": {
+      "candidates": []
+    }
+  }
+}

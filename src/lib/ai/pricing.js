@@ -75,6 +75,25 @@ export function worstCaseMicros(model, { inputTokens, maxTokens }) {
 }
 
 /**
+ * Worst-case cost of one research gather (V1-10 = SEC-P2-6 = ENG-P2-8):
+ *   (inputTokens + maxFetches × maxContentTokens + maxSearches × searchTokens) × input price × (1 + continuations)
+ * + maxTokens × output price × (1 + continuations)
+ * + maxSearches × WEB_SEARCH_MICROS.
+ * Fetched pages and search results are re-read as input on every server iteration and every continuation
+ * resends the whole conversation, hence the multiplier. `max_content_tokens` does not bound PDFs, so a
+ * PDF-heavy gather can still exceed this (recorded as a residual risk in the Platform report).
+ * @param {string} model
+ * @param {{inputTokens:number, maxSearches:number, maxFetches:number, maxContentTokens:number, maxTokens:number, continuations:number, searchTokens?:number}} limits
+ * @returns {number} micro-USD
+ */
+export function researchWorstCaseMicros(model, { inputTokens, maxSearches, maxFetches, maxContentTokens, maxTokens, continuations, searchTokens = 3000 }) {
+  const r = rateFor(model);
+  const turns = 1 + Math.max(0, continuations);
+  const input = (inputTokens + maxFetches * maxContentTokens + maxSearches * searchTokens) * turns;
+  return Math.ceil(input * r.input + maxTokens * turns * r.output + maxSearches * WEB_SEARCH_MICROS);
+}
+
+/**
  * Map an SDK usage object to AiCall columns.
  * @param {object|null|undefined} usage the API's `usage`
  * @returns {{inputTokens:number, outputTokens:number, cacheReadTokens:number, cacheWriteTokens:number, webSearches:number}}

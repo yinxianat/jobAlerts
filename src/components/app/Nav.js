@@ -16,6 +16,7 @@ const MAIN = [
   { href: "/today", label: "Today", icon: "sun" },
   { href: "/jobs", label: "Jobs", icon: "briefcase" },
   { href: "/companies", label: "Companies", icon: "building" },
+  { href: "/stories", label: "Stories", icon: "pencil" },
 ];
 const MORE = [
   { href: "/profile", label: "Profile", icon: "user" },

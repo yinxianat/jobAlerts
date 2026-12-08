@@ -1,11 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { probeSource } from "#lib/sources/probe.js";
 import { SourceError } from "#lib/sources/errors.js";
+import { _resetRobotsCache } from "#lib/sources/robots.js";
 import { fakeFetcher, fixtureText, jsonRes, textRes } from "./support/source-fixtures.js";
 
 const html = (body, url = "https://acme.example/careers", status = 200) => ({ status, url, headers: { "content-type": "text/html" }, text: body });
 
 describe("probeSource detection matrix (plan §8.2, Brief v1 change 31)", () => {
+  beforeEach(() => _resetRobotsCache());
   it("URL pattern → adapter first page only, no page fetch", async () => {
     const f = fakeFetcher(() => jsonRes(fixtureText("greenhouse/jobs.json")));
     const out = await probeSource("https://boards.greenhouse.io/airbnb", { fetcher: f });
@@ -46,7 +48,8 @@ describe("probeSource detection matrix (plan §8.2, Brief v1 change 31)", () => 
     );
     const out = await probeSource("https://acme.example/careers", { fetcher: f });
     expect(out).toMatchObject({ ok: true, platform: "GREENHOUSE", platformKey: "acme" });
-    expect(f.calls).toHaveLength(2);
+    // robots.txt (V1-24: before the first fetch of a page that may be generic), the page, the board
+    expect(f.calls.map((c) => c.url)).toEqual(["https://acme.example/robots.txt", "https://acme.example/careers", expect.stringContaining("boards-api.greenhouse.io")]);
   });
 
   it("a careers page that links to a Lever board; a redirect to a board", async () => {
@@ -58,8 +61,8 @@ describe("probeSource detection matrix (plan §8.2, Brief v1 change 31)", () => 
 
   it("phase-2 platforms → unsupported_platform (URL or embedded)", async () => {
     expect(await probeSource("https://acme.wd5.myworkdayjobs.com/External", { fetcher: fakeFetcher(() => html("")) })).toMatchObject({ ok: false, errorCode: "unsupported_platform", message: "This page uses Workday, which CareerPlans can't read yet." });
-    const f = fakeFetcher(() => html('<iframe src="https://apply.workable.com/acme/"></iframe>'));
-    expect(await probeSource("https://acme.example/careers", { fetcher: f })).toMatchObject({ ok: false, errorCode: "unsupported_platform" });
+    const f = fakeFetcher(() => html('<iframe src="https://acme.wd1.myworkdayjobs.com/External"></iframe>'));
+    expect(await probeSource("https://acme.example/careers", { fetcher: f })).toMatchObject({ ok: false, errorCode: "unsupported_platform", message: "This page uses Workday, which CareerPlans can't read yet." });
   });
 
   it("no board → not_a_job_board (E6 copy); a JS shell → needs_browser", async () => {

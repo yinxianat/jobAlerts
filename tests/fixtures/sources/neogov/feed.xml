@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Hand-written 2026-12-03 from the Lead's live endpoint table (ENG-P2-11): RSS 2.0 with the
+     joblisting: namespace, the whole list in one response. Trimmed to 4 items; values invented. -->
+<rss version="2.0" xmlns:joblisting="http://www.neogov.com/namespaces/JobListing" xmlns:atom="http://www.w3.org/2005/Atom">
+  <channel>
+    <title>Seattle Jobs</title>
+    <link>https://www.governmentjobs.com/careers/seattle</link>
+    <description>Job listings for City of Seattle</description>
+    <ttl>360</ttl>
+    <item>
+      <guid isPermaLink="true">https://www.governmentjobs.com/careers/seattle/jobs/4712345-0</guid>
+      <link>https://www.governmentjobs.com/careers/seattle/jobs/4712345-0</link>
+      <title>Senior Software Engineer &amp; Architect</title>
+      <description>&lt;p&gt;Build &amp;amp; run the city&amp;#39;s permit systems.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Java&lt;/li&gt;&lt;/ul&gt;</description>
+      <pubDate>Mon, 30 Nov 2026 18:00:00 GMT</pubDate>
+      <joblisting:jobId>4712345</joblisting:jobId>
+      <joblisting:jobNumberSingle>2026-01234</joblisting:jobNumberSingle>
+      <joblisting:minimumSalary>132000.00</joblisting:minimumSalary>
+      <joblisting:maximumSalary>165500.50</joblisting:maximumSalary>
+      <joblisting:salaryInterval>Year</joblisting:salaryInterval>
+      <joblisting:jobType>Full Time</joblisting:jobType>
+      <joblisting:department>Seattle IT</joblisting:department>
+      <joblisting:division>Applications</joblisting:division>
+      <joblisting:location>Seattle, WA</joblisting:location>
+      <joblisting:advertiseToDateTimeUTC>2026-12-20T07:59:00</joblisting:advertiseToDateTimeUTC>
+      <joblisting:continuous>False</joblisting:continuous>
+    </item>
+    <item>
+      <guid isPermaLink="true">https://www.governmentjobs.com/careers/seattle/jobs/4712400-0</guid>
+      <link>https://www.governmentjobs.com/careers/seattle/jobs/4712400-0</link>
+      <title><![CDATA[Data Analyst <Hybrid>]]></title>
+      <description><![CDATA[<p>Analyse transit data.</p>]]></description>
+      <pubDate>Tue, 01 Dec 2026 18:00:00 GMT</pubDate>
+      <joblisting:jobId>4712400</joblisting:jobId>
+      <joblisting:minimumSalary>4800</joblisting:minimumSalary>
+      <joblisting:maximumSalary>6100</joblisting:maximumSalary>
+      <joblisting:salaryInterval>Month</joblisting:salaryInterval>
+      <joblisting:department>Transportation</joblisting:department>
+      <joblisting:location>Seattle, WA</joblisting:location>
+      <joblisting:continuous>True</joblisting:continuous>
+    </item>
+    <item>
+      <guid isPermaLink="true">https://www.governmentjobs.com/careers/seattle/jobs/4712500-0</guid>
+      <link>https://www.governmentjobs.com/careers/seattle/jobs/4712500-0</link>
+      <title>Lifeguard (Seasonal)</title>
+      <description></description>
+      <pubDate>Tue, 01 Dec 2026 19:00:00 GMT</pubDate>
+      <joblisting:jobId>4712500</joblisting:jobId>
+      <joblisting:minimumSalary>21.50</joblisting:minimumSalary>
+      <joblisting:maximumSalary>24.00</joblisting:maximumSalary>
+      <joblisting:salaryInterval>Hour</joblisting:salaryInterval>
+      <joblisting:examplesofduties>&lt;p&gt;Supervise swimmers at public pools.&lt;/p&gt;</joblisting:examplesofduties>
+      <joblisting:location>Seattle, WA</joblisting:location>
+    </item>
+    <item>
+      <guid isPermaLink="true">https://www.governmentjobs.com/careers/seattle/jobs/4712600-0</guid>
+      <link>http://example.invalid/phish</link>
+      <title>Item with an off-site link and no salary</title>
+      <description>Plain text.</description>
+      <joblisting:jobId>4712600</joblisting:jobId>
+      <joblisting:minimumSalary>0.00</joblisting:minimumSalary>
+      <joblisting:maximumSalary>0.00</joblisting:maximumSalary>
+      <joblisting:salaryInterval>Year</joblisting:salaryInterval>
+    </item>
+  </channel>
+</rss>

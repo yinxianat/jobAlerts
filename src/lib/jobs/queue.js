@@ -24,7 +24,7 @@ import { logger } from "../logger.js";
 import { redact } from "../redact.js";
 import { MAX_ACTIVE_USER_WORK } from "../limits.js";
 import { workType } from "./catalog.js";
-import { RETRY_BACKOFF_BASE_MS, RETRY_BACKOFF_MAX_MS, USER_WORK_TX, staleLockMs, shortestStaleLockMs } from "../timeouts.js";
+import { GENERIC_AI_CHECK_MS, RETRY_BACKOFF_BASE_MS, RETRY_BACKOFF_MAX_MS, STALE_LOCK_GRACE_MS, USER_WORK_TX, shortestStaleLockMs, workTimeoutMs } from "../timeouts.js";
 
 export { WORK_TYPES } from "./catalog.js";
 const ACTIVE = ["QUEUED", "RUNNING"];
@@ -165,6 +165,27 @@ export async function enqueueMany(db, type, entries, options = {}) {
     RETURNING "id", "dedupeKey"`;
 }
 
+/**
+ * One item's deadline from claim: its type's timeout, except a generic-page check (`source.check`
+ * with `payload.generic`, set when it is enqueued), which gets GENERIC_AI_CHECK_MS for its AI
+ * extraction (sources review R8). The worker's deadline and stale-lock recovery both use this.
+ * @param {{type:string, payload?:object|null}} item
+ * @returns {number} ms
+ */
+export function itemTimeoutMs(item) {
+  const base = workTimeoutMs(item.type);
+  if (item.type === "source.check" && item.payload?.generic === true) return Math.max(base, GENERIC_AI_CHECK_MS);
+  return base;
+}
+
+/**
+ * @param {{type:string, payload?:object|null}} item
+ * @returns {number} how long a RUNNING item's lock may be held before recovery takes it back
+ */
+export function itemStaleLockMs(item) {
+  return itemTimeoutMs(item) + STALE_LOCK_GRACE_MS;
+}
+
 function normalizeRow(row) {
   return row ? { ...row, attempts: Number(row.attempts), priority: Number(row.priority), maxAttempts: Number(row.maxAttempts) } : null;
 }
@@ -222,6 +243,25 @@ export function setDoneHooks(hooks) {
   doneHooks = Object.freeze({ ...hooks });
 }
 
+/** Types whose completion must re-evaluate check runs (ENG-S1-6). */
+export const RUN_WORK_TYPES = Object.freeze(["source.check", "match.posting", "match.watch", "match.rescore"]);
+const RUN_TYPES = new Set(RUN_WORK_TYPES);
+
+/**
+ * Throw unless a done hook is registered for every given type (ENG-S1-6). Without them, a check
+ * run finishes only through the sweep, minutes later, and nothing says why. The worker calls it at
+ * start-up and in `worker --selftest`.
+ * @param {readonly string[]} [types] the work types that must have a hook (default: RUN_WORK_TYPES)
+ * @returns {void}
+ * @throws {Error} naming the types without a hook
+ */
+export function assertDoneHooks(types = RUN_WORK_TYPES) {
+  const missing = types.filter((t) => typeof doneHooks[t] !== "function");
+  if (missing.length) throw new Error(`No done hook registered for ${missing.join(", ")}: import src/lib/jobs/handlers/index.js before completing work`);
+}
+
+let warnedUnhooked = false;
+
 /**
  * Run the done hook for an item whose DONE write has committed (S-1, ENG-P2-3: the worker's
  * `onDone(item)`). Never throws: a run that isn't finished here is finished by the sweep.
@@ -230,7 +270,13 @@ export function setDoneHooks(hooks) {
  */
 export async function onDone(item) {
   const hook = doneHooks[item.type];
-  if (typeof hook !== "function") return;
+  if (typeof hook !== "function") {
+    if (RUN_TYPES.has(item.type) && !warnedUnhooked) {
+      warnedUnhooked = true;
+      await logger.warn("worker", "Completed run work with no done hooks registered; runs will wait for the sweep", { type: item.type });
+    }
+    return;
+  }
   try {
     await hook(item);
   } catch (err) {
@@ -348,7 +394,7 @@ export async function recoverStaleLocks({ now = new Date(), onFailed } = {}) {
   let requeued = 0;
   let failed = 0;
   for (const item of candidates) {
-    if (now.getTime() - item.lockedAt.getTime() < staleLockMs(item.type)) continue;
+    if (now.getTime() - item.lockedAt.getTime() < itemStaleLockMs(item)) continue; // a generic-page check gets its longer deadline (R8)
     const where = { id: item.id, status: "RUNNING", lockedBy: item.lockedBy, lockedAt: item.lockedAt };
     if (item.attempts >= item.maxAttempts) {
       const error = { code: "work_timeout", message: "This took too long, so we stopped it. Try again." };

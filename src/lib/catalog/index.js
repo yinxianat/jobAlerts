@@ -20,6 +20,8 @@ export const ENUMS = Object.freeze({
   RunTrigger: e("SCHEDULED", "MANUAL"),
   RunStatus: e("QUEUED", "RUNNING", "DONE", "PARTIAL", "FAILED"),
   RunSourceState: e("PENDING", "DONE"), // S-1 (phase 2): CheckRunSource.state
+  StoryStatus: e("DRAFT", "READY"), // Story Bank v1 (SB-2)
+  QuestionKind: e("BEHAVIORAL", "TECHNICAL"), // Story Bank v1; phase 4 adds practice kinds
   CheckOutcome: e("OK", "SUSPICIOUS", "FAILED", "SKIPPED"),
   Workplace: e("ONSITE", "HYBRID", "REMOTE", "UNKNOWN"),
   Seniority: e("INTERN", "ENTRY", "MID", "SENIOR", "STAFF", "PRINCIPAL", "MANAGER", "DIRECTOR", "EXECUTIVE", "UNKNOWN"),

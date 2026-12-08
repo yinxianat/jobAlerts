@@ -32,15 +32,30 @@ export function isValidPlatformKey(key) {
 }
 
 /**
+ * @param {{headers?:object}} res
+ * @returns {string} the response's lower-cased content type ("" when absent)
+ */
+export function contentTypeOf(res) {
+  const raw = res?.headers?.["content-type"];
+  return String(Array.isArray(raw) ? raw[0] ?? "" : raw ?? "").toLowerCase();
+}
+
+/**
  * Classify an HTTP status before any body parsing (Ashby's 404 is plain text).
+ * A 429 or 403 whose body is `text/html` from a JSON or feed endpoint is a bot challenge
+ * (Workday's "Security Check" page, ENG-P2-10), so it maps to `blocked`, never to the
+ * transient `rate_limited` that would mute the flag forever (V1-21).
  * @param {{status:number, headers?:object}} res
+ * @param {{api?:boolean}} [options] `api` (default true): the endpoint serves JSON or XML, not
+ *   HTML. Generic careers pages pass `api:false`, where an HTML 429 is real rate limiting.
  * @throws {SourceError} for any non-2xx status
  */
-export function assertOkStatus(res) {
+export function assertOkStatus(res, { api = true } = {}) {
   const s = res.status;
   if (s >= 200 && s < 300) return;
   if (s === 404 || s === 410 || s === 400) throw new SourceError("not_found", { httpStatus: s, detail: `status_${s}` });
   if (s === 401 || s === 403) throw new SourceError("blocked", { httpStatus: s, detail: `status_${s}` });
+  if (s === 429 && api && contentTypeOf(res).startsWith("text/html")) throw new SourceError("blocked", { httpStatus: s, detail: "status_429_html_challenge" });
   if (s === 429) {
     const ra = Number(res.headers?.["retry-after"]);
     throw new SourceError("rate_limited", { httpStatus: s, detail: "status_429", retryAfter: Number.isFinite(ra) ? ra : undefined });

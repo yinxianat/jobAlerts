@@ -63,7 +63,9 @@ async function isDailyCheck({ runIds, workItemId }) {
  * @returns {Promise<SourceError>}
  */
 async function reprobeNotFound(source, original, { signal, fetcher, companyName }) {
-  if (source.platform === "USAJOBS") return original;
+  // USAJOBS has no board page; a generic page has no PLATFORM_HOSTS entry, so its own host would read
+  // as "redirected away" (R4b). Both keep the plain not_found.
+  if (source.platform === "USAJOBS" || source.platform === "GENERIC_HTML") return original;
   let page;
   try {
     page = await fetcher(source.url, { signal, accept: "html" });
@@ -192,6 +194,11 @@ export async function checkSource(sourceId, { workItemId, runId, runIds, signal,
   }
 
   const diff = await applyOkResult({ source, jobs: result.jobs, complete: result.complete, checkStartedAt, closeReason, onDiff });
+  // R4a: the page's content hash is remembered only after an OK result, so a failed (later: AI)
+  // extraction never marks a page's content as already extracted.
+  if (typeof result.contentHash === "string" && result.contentHash) {
+    await prisma.companySource.update({ where: { id: source.id }, data: { lastContentHash: result.contentHash } });
+  }
   if (closeReason === "ADMIN_ACCEPTED_DROP") {
     await prisma.adminAudit.create({
       data: { actorId, action: "source.accept_drop", targetType: "CompanySource", targetId: source.id, detailJson: { from, to, closed: diff.closedIds.length } },

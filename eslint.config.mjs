@@ -3,7 +3,7 @@ import nextVitals from "eslint-config-next/core-web-vitals";
 
 const eslintConfig = defineConfig([
   ...nextVitals,
-  globalIgnores([".next/**", ".next-qa/**", ".next-fe/**", "out/**", "build/**", "next-env.d.ts", "src/generated/**", "e2e/.results/**", "e2e/.report/**"]),
+  globalIgnores([".next/**", ".next-*/**", ".next-fe/**", "out/**", "build/**", "next-env.d.ts", "src/generated/**", "e2e/.results/**", "e2e/.report/**"]),
   {
     // src/lib runs under plain Node in the worker: no Next-only imports, no `@/` alias (Brief v1 change 18, LESSONS R5).
     files: ["src/lib/**/*.js", "scripts/**/*.mjs"],

@@ -17,6 +17,20 @@ import { SourceError } from "./errors.js";
 
 /** Hosts of the public ATS JSON APIs (shorter politeness gap, ENG-9). */
 export const ATS_API_HOSTS = Object.freeze(["boards-api.greenhouse.io", "api.lever.co", "api.eu.lever.co", "api.ashbyhq.com", "api.smartrecruiters.com"]);
+/**
+ * Phase 2 e2e override hosts (V1-13, SEC-P2-19): an EXPLICIT list of exact host patterns, never "any host".
+ * Owned by Backend-Platform. Same gates as the vendor hosts: not in production, loopback BASE_URL, and a
+ * loopback SOURCE_API_BASE_OVERRIDE that is also in SOURCE_FETCH_ALLOWLIST.
+ */
+export const OVERRIDE_HOST_PATTERNS = Object.freeze([
+  /^apply\.workable\.com$/,
+  /^www\.governmentjobs\.com$/,
+  /^projects\.propublica\.org$/,
+  /^mock-careers\.test$/,
+]);
+/** Content types accepted for `accept: "xml"` (NEOGOV RSS; Backend-Sources R1), with the 16 MB JSON-size cap. */
+export const XML_TYPES = Object.freeze(["application/rss+xml", "application/xml", "text/xml", "application/atom+xml"]);
+const XML_ACCEPT = "application/rss+xml, application/xml;q=0.9, text/xml;q=0.8";
 /** The only host that may receive a custom user-agent or an API key (Brief v1 change 20). */
 export const USAJOBS_HOST = "data.usajobs.gov";
 const KEY_HEADERS = ["authorization-key", "authorization"];
@@ -122,7 +136,7 @@ export function apiOverrideUrl(parsed) {
   const raw = (process.env.SOURCE_API_BASE_OVERRIDE ?? "").trim();
   if (!raw || !localSwitchesAllowed()) return null;
   const host = parsed.hostname.toLowerCase();
-  if (!ATS_API_HOSTS.includes(host) && host !== USAJOBS_HOST) return null;
+  if (!ATS_API_HOSTS.includes(host) && host !== USAJOBS_HOST && !OVERRIDE_HOST_PATTERNS.some((re) => re.test(host))) return null;
   let base;
   try {
     base = new URL(raw);
@@ -137,8 +151,10 @@ export function apiOverrideUrl(parsed) {
  * Polite, SSRF-guarded HTTP request.
  * @param {string} url
  * @param {{signal?:AbortSignal, method?:string, headers?:Record<string,string>, body?:string,
- *   maxBytes?:number, accept?:"json"|"html"|string, timeoutMs?:number, transport?:Function, lookup?:Function}} [options]
- *   `accept: "json"` selects JSON content types and the 16 MB cap; "html" (default) 2 MB HTML/text.
+ *   maxBytes?:number, accept?:"json"|"xml"|"html"|string, sameHostRedirectsOnly?:boolean, timeoutMs?:number, transport?:Function, lookup?:Function}} [options]
+ *   `accept: "json"` selects JSON content types and the 16 MB cap; "xml" selects XML_TYPES and the 16 MB cap;
+ *   "html" (default) 2 MB HTML/text. `sameHostRedirectsOnly: true` refuses any off-host redirect hop
+ *   (always on for USAJOBS; robots.txt sends it, Backend-Sources R2).
  *   `transport`/`lookup` are test seams passed to guardedRequest.
  * @returns {Promise<{status:number, url:string, headers:Record<string,string|string[]>, text:string}>}
  * @throws {SourceError} url_blocked | timeout | network | too_large | parse_error
@@ -164,15 +180,16 @@ export async function politeFetch(url, options = {}) {
   }
   if (!isUsajobs) for (const k of KEY_HEADERS) delete headers[k];
   const json = accept === "json";
+  const xml = accept === "xml";
   const request = {
     method,
     headers,
     body,
-    accept: json ? "application/json" : accept === "html" ? "text/html,application/xhtml+xml,text/plain;q=0.9" : accept,
-    allowedTypes: json ? JSON_TYPES : HTML_TYPES,
-    maxBytes: options.maxBytes ?? (json ? MAX_JSON_BYTES : MAX_BYTES),
+    accept: json ? "application/json" : xml ? XML_ACCEPT : accept === "html" ? "text/html,application/xhtml+xml,text/plain;q=0.9" : accept,
+    allowedTypes: json ? JSON_TYPES : xml ? XML_TYPES : HTML_TYPES,
+    maxBytes: options.maxBytes ?? (json || xml ? MAX_JSON_BYTES : MAX_BYTES),
     userAgent,
-    sameHostRedirectsOnly: isUsajobs,
+    sameHostRedirectsOnly: isUsajobs || options.sameHostRedirectsOnly === true,
     allowList: activeAllowList(),
     signal,
     lookup,

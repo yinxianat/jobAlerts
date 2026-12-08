@@ -111,6 +111,42 @@ export function extractLinks(html, baseUrl) {
   return [...out];
 }
 
+function attr(attrs, name) {
+  const m = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'<>]+))`, "i").exec(attrs);
+  return m ? (m[1] ?? m[2] ?? m[3] ?? "") : null;
+}
+
+/**
+ * Every `<a href>` link with its visible text, resolved against the page URL (F5 generic pages,
+ * SEC-P2-11). Only anchors: never `src`/`data-src`. Scripts, styles and comments are removed
+ * first, so a link inside a script string is not a link.
+ * @param {string} html
+ * @param {string} baseUrl
+ * @param {{max?:number}} [options] at most this many anchors (default 2,000)
+ * @returns {{url:string, text:string}[]} in page order; `url` is absolute http(s); `text` is the
+ *   anchor's text, else its `aria-label`/`title`, single-line and at most 300 chars
+ */
+export function extractAnchors(html, baseUrl, { max = 2000 } = {}) {
+  const s = String(html ?? "").replace(/<!--[\s\S]*?-->/g, " ").replace(DROP_WITH_CONTENT, " ");
+  const out = [];
+  const re = /<a\b([^>]*)>([\s\S]*?)<\/a\s*>/gi;
+  let m;
+  while ((m = re.exec(s)) && out.length < max) {
+    const href = attr(m[1], "href");
+    if (!href || href.length > 2048) continue;
+    let u;
+    try {
+      u = new URL(decodeEntities(href.trim()), baseUrl);
+    } catch {
+      continue;
+    }
+    if (u.protocol !== "https:" && u.protocol !== "http:") continue;
+    const text = cleanLine(m[2], 300) || cleanLine(attr(m[1], "aria-label"), 300) || cleanLine(attr(m[1], "title"), 300);
+    out.push({ url: u.href, text });
+  }
+  return out;
+}
+
 /**
  * Greenhouse's embed script names the board in a query parameter rather than a link path
  * (`boards.greenhouse.io/embed/job_board/js?for=acme`).

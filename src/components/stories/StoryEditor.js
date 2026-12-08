@@ -1,0 +1,332 @@
+"use client";
+/**
+ * /stories/[id], the story editor (SB-6): title, month, where and role, the user's own words,
+ * a collapsible STAR section, impact, skills, tags, question kinds and "Ready for interviews".
+ * Explicit [Save] with an unsaved-changes guard and a "Saved ✓" toast; [Delete] asks first.
+ * Fields are checked with the API's own rules before sending (src/lib/stories/form.js).
+ * Story text is shown only in form controls (React text, never HTML; SB-5).
+ */
+import { useEffect, useId, useMemo, useState } from "react";
+import Link from "next/link";
+import { api } from "#lib/client/api.js";
+import { useApi } from "#lib/client/hooks.js";
+import { STAR_FIELDS, STORY_LIMITS } from "#lib/stories/validate.js";
+import { isDirty, toForm, toPatch, validateForm, yearOptions } from "#lib/stories/form.js";
+import Alert from "@/components/ui/Alert.js";
+import Button from "@/components/ui/Button.js";
+import ChipInput from "@/components/ui/ChipInput.js";
+import Dialog from "@/components/ui/Dialog.js";
+import ErrorAlert from "@/components/ui/ErrorAlert.js";
+import { SelectField, TextArea, TextField, Toggle } from "@/components/ui/Field.js";
+import Icon from "@/components/ui/icons.js";
+import { ErrorState, FullPageError, Skeleton } from "@/components/ui/Misc.js";
+import { useToast } from "@/components/ui/Toast.js";
+import { KindToggles, StoryStatusBadge, TagPicker } from "./StoryChips.js";
+import { useUnsavedGuard } from "./useUnsavedGuard.js";
+
+const STAR_COPY = {
+  situation: { label: "Situation", helper: "What was going on?" },
+  task: { label: "Task", helper: "What did you need to do?" },
+  action: { label: "Action", helper: <>What did <em>you</em> do? Use {"'I'"}, not {"'we'"}.</> },
+  result: { label: "Result", helper: "What happened because of it? Numbers help." },
+};
+const MONTH_OPTS = [{ value: "", label: "Month" }, ...["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"].map((m, i) => ({ value: String(i + 1).padStart(2, "0"), label: m }))];
+const FIELD_ORDER = ["title", "happenedOn", "workplace", "roleAtTime", "originalText", ...STAR_FIELDS, "impact", "skills", "tags", "questionKinds"];
+const NOT_FOUND_TITLE = "This story doesn't exist or was deleted.";
+
+const counter = (value, max) => (value.length > max * 0.8 ? { text: `${value.length.toLocaleString("en-US")} / ${max.toLocaleString("en-US")}`, over: value.length > max } : undefined);
+
+function NotFound() {
+  return <FullPageError title={NOT_FOUND_TITLE} primary={{ label: "Back to stories", href: "/stories" }} />;
+}
+
+/** @param {{id:string}} props */
+export default function StoryEditor({ id }) {
+  const path = `/api/stories/${encodeURIComponent(id)}`;
+  const { status, data, error, refresh } = useApi(path);
+  const { toast } = useToast();
+  const [form, setForm] = useState(null);
+  const [saved, setSaved] = useState(null);
+  const [errors, setErrors] = useState({});
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(null);
+  const [gone, setGone] = useState(false);
+  const [starOpen, setStarOpen] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState(null);
+  const [savedStatus, setSavedStatus] = useState(null);
+  const starId = useId();
+  const dirty = isDirty(form, saved);
+  const { dialog, leave, release } = useUnsavedGuard(dirty);
+  const years = useMemo(() => [{ value: "", label: "Year" }, ...yearOptions().map((y) => ({ value: y, label: y }))], []);
+
+  useEffect(() => {
+    if (!data?.story || form) return;
+    const f = toForm(data.story);
+    queueMicrotask(() => {
+      setForm(f);
+      setSaved(f);
+      setSavedStatus(data.story.status);
+      setStarOpen(STAR_FIELDS.some((k) => f[k]));
+    });
+  }, [data, form]);
+
+  const set = (k) => (v) => {
+    setForm((f) => ({ ...f, [k]: v }));
+    if (errors[k] || (k.startsWith("happened") && errors.happenedOn)) setErrors((e) => ({ ...e, [k.startsWith("happened") ? "happenedOn" : k]: undefined }));
+  };
+  const onText = (k) => (e) => set(k)(e.target.value);
+
+  function focusField(field) {
+    if (STAR_FIELDS.includes(field)) setStarOpen(true);
+    queueMicrotask(() => document.querySelector(`[data-field="${field}"] input, [data-field="${field}"] textarea, [data-field="${field}"] select, [data-field="${field}"] button`)?.focus());
+  }
+
+  async function save(e) {
+    e?.preventDefault();
+    if (saving || !form) return;
+    const found = validateForm(form);
+    if (Object.keys(found).length) {
+      setErrors(found);
+      focusField(FIELD_ORDER.find((f) => found[f]) || Object.keys(found)[0]);
+      return;
+    }
+    setSaving(true);
+    setSaveError(null);
+    setErrors({});
+    try {
+      const res = await api(path, { method: "PATCH", body: toPatch(form), redirectOn401: false });
+      const f = toForm(res.story);
+      setForm(f);
+      setSaved(f);
+      setSavedStatus(res.story.status);
+      toast({ message: "Saved ✓", tone: "success" });
+    } catch (err) {
+      if (err.code === "not_found") {
+        release();
+        setGone(true);
+      }
+      else if (err.field && FIELD_ORDER.includes(err.field)) {
+        setErrors({ [err.field]: err.message || "Check this field." });
+        focusField(err.field);
+      } else setSaveError(err);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function doDelete() {
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await api(path, { method: "DELETE" });
+    } catch (err) {
+      if (err.code !== "not_found") {
+        setDeleteError(err);
+        setDeleting(false);
+        return;
+      }
+    }
+    release();
+    setConfirmDelete(false);
+    toast({ message: "Story deleted." });
+    leave("/stories");
+  }
+
+  if (status === "error" && !data) {
+    if (error?.code === "not_found") return <NotFound />;
+    return (
+      <div className="max-w-[720px]">
+        <BackLink />
+        <ErrorState title="We couldn't load this story." error={error} onRetry={refresh} />
+      </div>
+    );
+  }
+  if (!form) {
+    return (
+      <div className="max-w-[720px]" aria-busy="true">
+        <BackLink />
+        <Skeleton lines={10} height={22} label="Loading your story" />
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={save} noValidate className="max-w-[720px]">
+      <BackLink />
+      <div className="mb-5 flex flex-wrap items-center gap-2">
+        <h1 className="min-w-0 flex-1 text-[28px] font-semibold leading-tight break-anywhere">{saved.title || "Untitled story"}</h1>
+        <StoryStatusBadge status={savedStatus} />
+      </div>
+
+      {gone ? (
+        <Alert tone="danger" className="mb-4" action={{ label: "Back to stories", href: "/stories" }}>
+          {NOT_FOUND_TITLE} Copy anything you want to keep before you leave.
+        </Alert>
+      ) : null}
+
+      <div className="space-y-5">
+        <div data-field="title">
+          <TextField
+            label="Title"
+            value={form.title}
+            onChange={onText("title")}
+            maxLength={STORY_LIMITS.title}
+            error={errors.title}
+            helper="Leave it empty to use the first words of your story."
+          />
+        </div>
+
+        <fieldset data-field="happenedOn">
+          <legend className="mb-1 block text-[14px] font-semibold">When did it happen?</legend>
+          <div className="grid grid-cols-2 gap-3 sm:max-w-[360px]">
+            <SelectField label="Month" hideLabel options={MONTH_OPTS} value={form.happenedMonth} onChange={(e) => set("happenedMonth")(e.target.value)} />
+            <SelectField label="Year" hideLabel options={years} value={form.happenedYear} onChange={(e) => set("happenedYear")(e.target.value)} />
+          </div>
+          <p className={`mt-1 text-[14px] ${errors.happenedOn ? "text-danger" : "text-muted"}`}>{errors.happenedOn || "Optional. The month is enough."}</p>
+        </fieldset>
+
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div data-field="workplace">
+            <TextField label="Where were you working?" value={form.workplace} onChange={onText("workplace")} maxLength={STORY_LIMITS.workplace} error={errors.workplace} placeholder="Company or team" />
+          </div>
+          <div data-field="roleAtTime">
+            <TextField label="Your role then" value={form.roleAtTime} onChange={onText("roleAtTime")} maxLength={STORY_LIMITS.roleAtTime} error={errors.roleAtTime} placeholder="e.g. Senior engineer" />
+          </div>
+        </div>
+
+        <div data-field="originalText">
+          <TextArea
+            label="Your story (your own words)"
+            value={form.originalText}
+            onChange={onText("originalText")}
+            maxLength={STORY_LIMITS.text}
+            minHeight={180}
+            maxHeightVh={70}
+            error={errors.originalText}
+            helper="Rough English is fine. You can shape it below."
+            counter={counter(form.originalText, STORY_LIMITS.text)}
+          />
+        </div>
+
+        <section className="rounded-md border border-border bg-surface">
+          <h2>
+            <button
+              type="button"
+              aria-expanded={starOpen}
+              aria-controls={starId}
+              onClick={() => setStarOpen((o) => !o)}
+              className="flex min-h-[52px] w-full items-center justify-between gap-3 px-4 text-left text-[17px] font-semibold"
+            >
+              <span>Shape it for interviews (STAR)</span>
+              <span className={`transition-transform ${starOpen ? "rotate-180" : ""}`}>
+                <Icon name="chevronDown" size={20} />
+              </span>
+            </button>
+          </h2>
+          <div id={starId} hidden={!starOpen} className="space-y-4 border-t border-border p-4">
+            {STAR_FIELDS.map((k) => (
+              <div key={k} data-field={k}>
+                <TextArea
+                  label={STAR_COPY[k].label}
+                  helper={errors[k] ? undefined : STAR_COPY[k].helper}
+                  error={errors[k]}
+                  value={form[k]}
+                  onChange={onText(k)}
+                  maxLength={STORY_LIMITS.star}
+                  minHeight={88}
+                  counter={counter(form[k], STORY_LIMITS.star)}
+                />
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <div data-field="impact">
+          <TextField
+            label="Impact (optional)"
+            value={form.impact}
+            onChange={onText("impact")}
+            maxLength={STORY_LIMITS.impact}
+            error={errors.impact}
+            placeholder="e.g. Cut page load from 4 s to 1 s"
+            counter={counter(form.impact, STORY_LIMITS.impact)}
+          />
+        </div>
+
+        <div data-field="skills">
+          <ChipInput
+            label="Skills and technologies"
+            values={form.skills}
+            onChange={set("skills")}
+            max={STORY_LIMITS.skills}
+            maxLength={STORY_LIMITS.skillChars}
+            error={errors.skills}
+            helper={`Press Enter after each one. Up to ${STORY_LIMITS.skills}.`}
+            placeholder="e.g. Kafka"
+          />
+        </div>
+
+        <div data-field="tags">
+          <TagPicker value={form.tags} onChange={set("tags")} error={errors.tags} />
+        </div>
+
+        <div data-field="questionKinds">
+          <KindToggles value={form.questionKinds} onChange={set("questionKinds")} error={errors.questionKinds} />
+        </div>
+
+        <Toggle
+          label="Ready for interviews"
+          helper="Turn this on when you could tell this story in an interview."
+          checked={form.ready}
+          onChange={set("ready")}
+        />
+
+        <p className="rounded-sm bg-surface-2 p-3 text-[14px] text-muted">AI help to polish your English is coming later. Your original words will always be kept.</p>
+      </div>
+
+      {saveError ? <ErrorAlert error={saveError} context="save" onRetry={save} onDismiss={() => setSaveError(null)} className="mt-5" /> : null}
+
+      <div className="sticky bottom-[calc(var(--tabbar-h)+env(safe-area-inset-bottom)+8px)] z-10 mt-6 flex flex-wrap items-center gap-3 rounded-md border border-border bg-bg/95 p-2 shadow-1 backdrop-blur lg:bottom-4">
+        <Button type="submit" loading={saving} loadingLabel="Saving…" disabled={!dirty || gone} className="min-w-[120px]">
+          Save
+        </Button>
+        <p role="status" className="min-w-0 flex-1 text-[14px] text-muted">
+          {dirty ? "You have unsaved changes." : "All changes saved."}
+        </p>
+        <Button variant="danger-text" icon="trash" onClick={() => { setDeleteError(null); setConfirmDelete(true); }} disabled={gone}>
+          Delete
+        </Button>
+      </div>
+
+      <Dialog
+        open={confirmDelete}
+        onClose={() => !deleting && setConfirmDelete(false)}
+        title="Delete this story? This can't be undone."
+        actions={
+          <>
+            <Button variant="secondary" onClick={() => setConfirmDelete(false)} disabled={deleting}>
+              Cancel
+            </Button>
+            <Button variant="danger" onClick={doDelete} loading={deleting} loadingLabel="Deleting…">
+              Delete
+            </Button>
+          </>
+        }
+      >
+        {deleteError ? <ErrorAlert error={deleteError} context="save" onRetry={doDelete} compact /> : null}
+      </Dialog>
+      {dialog}
+    </form>
+  );
+}
+
+function BackLink() {
+  return (
+    <Link href="/stories" className="mb-3 inline-flex min-h-[44px] items-center gap-1 font-semibold no-underline">
+      <Icon name="chevronLeft" size={20} />
+      Stories
+    </Link>
+  );
+}

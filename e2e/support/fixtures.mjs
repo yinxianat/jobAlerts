@@ -4,7 +4,8 @@
  * - `api(token)`: a tiny same-origin JSON client for a session token (sends Origin, per CSRF rules).
  * - addCompany(): probe → poll → POST /api/companies → wait until the first check run is done.
  * - forceCheck(): enqueue a real manual check of one source without the in-memory Check now
- *   limiter (inserts the same CheckRun, CheckRunSource row and source.check WorkItem that createRunWithChecks does).
+ *   limiter (inserts the same CheckRun, CheckRunSource row and source.check WorkItem that createRunWithChecks does,
+ *   including join step 3: a copy of an already-settled joined item's result).
  */
 import { test as base, expect } from "@playwright/test";
 import { randomBytes } from "node:crypto";
@@ -100,7 +101,40 @@ export async function forceCheck(client, userId, sourceId) {
      SELECT $2, $3, 'PENDING', id, (now() AT TIME ZONE 'UTC') FROM active RETURNING "workItemId"`,
     [`check:${sourceId}`, runId, sourceId]
   );
-  if (joined.length === 0) {
+  if (joined.length > 0) {
+    // Join step 3 (ENG-S1-5), a new statement as in createRunWithChecks: if the joined item is
+    // already settled, this run gets a copy of that item's own result (only while the row is still
+    // PENDING: a settle that came in between has already given it one).
+    const workItemId = joined[0].workItemId;
+    const checkId = uid("sc");
+    await sql(
+      `WITH s AS (SELECT * FROM "SourceCheck" WHERE "workItemId" = $1 ORDER BY "createdAt" LIMIT 1),
+       r AS (UPDATE "CheckRunSource" SET state = 'DONE', "settledAt" = (now() AT TIME ZONE 'UTC'), "sourceCheckId" = $4
+             WHERE "runId" = $2 AND "sourceId" = $3 AND state = 'PENDING' AND EXISTS (SELECT 1 FROM s) RETURNING "runId"),
+       c AS (INSERT INTO "SourceCheck" (id, "runId", "sourceId", "workItemId", outcome, "errorCode", "httpStatus", "jobCount", complete, "newCount", "closedCount", "durationMs", "createdAt")
+             SELECT $4, $2, $3, $1, s.outcome, s."errorCode", s."httpStatus", s."jobCount", s.complete, s."newCount", s."closedCount", s."durationMs", (now() AT TIME ZONE 'UTC') FROM s, r
+             RETURNING outcome, "newCount", "closedCount")
+       UPDATE "CheckRun" k SET
+         "sourcesOk" = k."sourcesOk" + (c.outcome = 'OK')::int,
+         "sourcesFailed" = k."sourcesFailed" + (c.outcome = 'FAILED')::int,
+         "sourcesSuspicious" = k."sourcesSuspicious" + (c.outcome = 'SUSPICIOUS')::int,
+         "sourcesSkipped" = k."sourcesSkipped" + (c.outcome = 'SKIPPED')::int,
+         "newPostings" = k."newPostings" + c."newCount", "closedPostings" = k."closedPostings" + c."closedCount"
+       FROM c WHERE k.id = $2`,
+      [workItemId, runId, sourceId, checkId]
+    );
+    // Then, as createRunWithChecks does, finish the run when nothing is pending (else the item's
+    // match items' done hook finishes it).
+    await sql(
+      `UPDATE "CheckRun" k SET
+         status = (CASE WHEN k."sourcesFailed" + k."sourcesSuspicious" = 0 THEN 'DONE' WHEN k."sourcesOk" + k."sourcesSkipped" = 0 THEN 'FAILED' ELSE 'PARTIAL' END)::"RunStatus",
+         matching = 'done', "startedAt" = COALESCE(k."startedAt", (now() AT TIME ZONE 'UTC')), "finishedAt" = (now() AT TIME ZONE 'UTC')
+       WHERE k.id = $1 AND k."finishedAt" IS NULL
+         AND NOT EXISTS (SELECT 1 FROM "CheckRunSource" WHERE "runId" = $1 AND state = 'PENDING')
+         AND NOT EXISTS (SELECT 1 FROM "MatchLink" l JOIN "WorkItem" w ON w.id = l."matchItemId" WHERE l."checkItemId" = $2 AND w.status IN ('QUEUED', 'RUNNING'))`,
+      [runId, workItemId]
+    );
+  } else {
     const itemId = uid("wi");
     await sql(
       `INSERT INTO "WorkItem" (id, type, payload, "dedupeKey", status, priority, attempts, "maxAttempts", "runAfter", scheduled, "createdAt")

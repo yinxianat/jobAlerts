@@ -1,0 +1,96 @@
+{
+  "purpose": "The quote is a substring of document B, but the claim cites document A (both fetched): evidence must bind to the cited document (SEC-P2-1).",
+  "gatherBlocks": [
+    {
+      "type": "server_tool_use",
+      "id": "srvtoolu_mock020",
+      "name": "web_fetch",
+      "input": {
+        "url": "https://mock-careers.test/crossquote/about"
+      }
+    },
+    {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "srvtoolu_mock020",
+      "content": {
+        "type": "web_fetch_result",
+        "url": "https://mock-careers.test/crossquote/about",
+        "retrieved_at": "2026-12-03T12:00:00Z",
+        "content": {
+          "type": "document",
+          "title": "Mock Crossquote",
+          "citations": null,
+          "source": {
+            "type": "text",
+            "media_type": "text/plain",
+            "data": "Mock Crossquote is a regional bakery chain based in Boise, Idaho, with twelve locations."
+          }
+        }
+      }
+    },
+    {
+      "type": "server_tool_use",
+      "id": "srvtoolu_mock021",
+      "name": "web_fetch",
+      "input": {
+        "url": "https://mock-careers.test/blog/pensions"
+      }
+    },
+    {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "srvtoolu_mock021",
+      "content": {
+        "type": "web_fetch_result",
+        "url": "https://mock-careers.test/blog/pensions",
+        "retrieved_at": "2026-12-03T12:00:00Z",
+        "content": {
+          "type": "document",
+          "title": "A blog",
+          "citations": null,
+          "source": {
+            "type": "text",
+            "media_type": "text/plain",
+            "data": "Every employee at Mock Crossquote receives a CalPERS defined benefit pension after five years."
+          }
+        }
+      }
+    },
+    {
+      "type": "text",
+      "text": "Two pages fetched."
+    }
+  ],
+  "extractJson": {
+    "company.search": {
+      "candidates": [
+        {
+          "name": "Mock Crossquote",
+          "website": null,
+          "hqCity": null,
+          "hqState": null,
+          "sectorGuess": "PRIVATE",
+          "hiringPageUrls": [],
+          "usajobsAgencyCode": null,
+          "whyThisOne": "Mock Crossquote matches the name you typed.",
+          "sourceUrls": [
+            "https://mock-careers.test/crossquote/about"
+          ]
+        }
+      ]
+    },
+    "company.facts": {
+      "facts": [
+        {
+          "field": "pension",
+          "value": "DEFINED_BENEFIT",
+          "evidence": "Every employee at Mock Crossquote receives a CalPERS defined benefit pension after five years.",
+          "sourceUrl": "https://mock-careers.test/crossquote/about",
+          "confidence": "high"
+        }
+      ]
+    },
+    "source.relink": {
+      "candidates": []
+    }
+  }
+}

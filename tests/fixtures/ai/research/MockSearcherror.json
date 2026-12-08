@@ -1,0 +1,36 @@
+{
+  "purpose": "Lead 'MockSearchError': web_search_tool_result with OBJECT content (error). No sources; toolErrors has web_search/unavailable. Expect 'found nothing'.",
+  "gatherBlocks": [
+    {
+      "type": "server_tool_use",
+      "id": "srvtoolu_mock014",
+      "name": "web_search",
+      "input": {
+        "query": "MockSearcherror"
+      }
+    },
+    {
+      "type": "web_search_tool_result",
+      "tool_use_id": "srvtoolu_mock014",
+      "content": {
+        "type": "web_search_tool_result_error",
+        "error_code": "unavailable"
+      }
+    },
+    {
+      "type": "text",
+      "text": "Search is unavailable right now."
+    }
+  ],
+  "extractJson": {
+    "company.search": {
+      "candidates": []
+    },
+    "company.facts": {
+      "facts": []
+    },
+    "source.relink": {
+      "candidates": []
+    }
+  }
+}

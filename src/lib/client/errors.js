@@ -160,6 +160,8 @@ const COPY = {
   already_watching: { message: (v) => (v.company ? `You're already watching ${v.company}.` : "You're already watching this company."), tone: "info", recovery: "open_existing" },
   source_belongs_to_other_company: { message: "That hiring page belongs to a different company in CareerPlans. Open that company to watch it.", tone: "warning", recovery: "open_existing" },
   too_many_companies: { message: "You're watching the most companies allowed (150). Remove one to add another.", tone: "warning", recovery: "back" },
+  story_limit: { message: "You have 300 stories, the most allowed. Delete one you no longer need to add another.", tone: "warning", recovery: "dismiss" },
+  generic_page_limit: { message: "Accounts without AI can watch up to 5 general careers pages. Remove one, or ask the administrator to turn on AI for your account.", tone: "warning", recovery: "dismiss" },
   source_limit: { message: "You can add up to 10 hiring pages to one company. Remove one to add another.", tone: "warning", recovery: "dismiss" },
   watch_limit: { message: "You're watching the most companies allowed (150). Remove one to add another.", tone: "warning", recovery: "back" },
   invalid_url: { message: "Check the link. It should start with https://", tone: "danger", recovery: "edit" },
@@ -237,6 +239,25 @@ const CONTEXT_COPY = {
     no_jobs_found: { message: `${PROBE_NOT_A_BOARD} ${PROBE_TIP}`, tone: "danger", recovery: "edit" },
     needs_browser: { message: `${SOURCE_COPY.needs_browser()} ${PROBE_TIP}`, tone: "warning", recovery: "edit" },
   },
+  // Phase 2 research (F1 search, F2 facts, F3 relink). Same codes, situation-specific copy.
+  search: {
+    rate_limited: { message: "You can run 10 searches an hour. You can search again in {countdown}.", tone: "warning", recovery: "retry" },
+    research_unavailable: { message: "AI search isn't available on your account right now. You can still paste a link to the company's hiring page.", tone: "info", recovery: "later" },
+    invalid_input: { message: "Check the name, city and state, then search again.", tone: "danger", recovery: "edit", preferServer: true },
+    research_incomplete: { message: "The search didn't finish. Try again in a minute.", tone: "warning", recovery: "retry" },
+  },
+  relink: {
+    rate_limited: { message: "You can look for fresh links 10 times an hour. Try again in {countdown}.", tone: "warning", recovery: "retry" },
+    research_unavailable: { message: "AI search isn't available on your account right now. You can still paste a new link.", tone: "info", recovery: "later" },
+    relink_not_offered: { message: "Find fresh link is only offered when a page is broken or outdated.", tone: "info", recovery: "dismiss" },
+    not_found: { message: "You're no longer watching this hiring page. Reload the page.", tone: "warning", recovery: "reload" },
+  },
+  facts: {
+    check_in_progress: { message: "Facts research for this company is already running. Check back in a minute.", tone: "info", recovery: "dismiss" },
+    not_found: { message: "Watch this company to research its facts.", tone: "info", recovery: "dismiss" },
+    research_unavailable: { message: "AI research isn't available on your account today. An administrator can turn it on.", tone: "info", recovery: "dismiss" },
+    invalid_input: { message: "There's no pending change for this company. Refresh the page.", tone: "info", recovery: "reload", preferServer: true },
+  },
   check_now: {
     rate_limited: { message: "You checked recently. You can check again in {countdown}.", tone: "warning", recovery: "retry" },
   },
@@ -280,7 +301,7 @@ export function hasCopy(code) {
 
 /**
  * @param {{code?:string, message?:string, status?:number, retryAfter?:number|null, field?:string|null, data?:any}} err an ApiError or `{code, message}`
- * @param {string} [context] login | register | code | setup | probe | check_now | source_retry | save | load | settings | admin
+ * @param {string} [context] login | register | code | setup | probe | search | relink | facts | check_now | source_retry | save | load | settings | admin
  * @returns {ErrorView}
  */
 export function describeError(err, context = "load") {

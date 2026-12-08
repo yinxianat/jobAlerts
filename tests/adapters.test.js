@@ -307,7 +307,7 @@ describe("USAJOBS (search shape unverified: vendor docs)", () => {
 });
 
 describe("registry", () => {
-  it("every phase-1 adapter exports the contract", () => {
+  it("every adapter exports the contract", () => {
     for (const [platform, a] of Object.entries(ADAPTERS)) {
       expect(a.platform).toBe(platform);
       expect(typeof a.matchUrl).toBe("function");
@@ -315,12 +315,14 @@ describe("registry", () => {
       expect(typeof a.canonicalUrl).toBe("function");
     }
   });
-  it("detects by URL pattern, and recognises phase-2 hosts as unsupported", () => {
+  it("detects by URL pattern; Workday is recognised but unsupported (V1-21); Workable and NEOGOV are supported", () => {
     expect(detectFromUrl("https://boards.greenhouse.io/airbnb")).toEqual({ platform: "GREENHOUSE", platformKey: "airbnb", canonicalUrl: "https://job-boards.greenhouse.io/airbnb" });
     expect(detectFromUrl("https://example.com/careers")).toBeNull();
     expect(detectUnsupported("https://acme.wd5.myworkdayjobs.com/en-US/External")).toBe("WORKDAY");
-    expect(detectUnsupported("https://apply.workable.com/acme/")).toBe("WORKABLE");
-    expect(detectUnsupported("https://www.governmentjobs.com/careers/sacramento")).toBe("NEOGOV");
+    expect(detectUnsupported("https://acme.myworkdaysite.com/recruiting/acme/External")).toBe("WORKDAY");
+    expect(detectUnsupported("https://apply.workable.com/acme/")).toBeNull();
+    expect(detectFromUrl("https://apply.workable.com/acme/")).toEqual({ platform: "WORKABLE", platformKey: "acme", canonicalUrl: "https://apply.workable.com/acme/" });
+    expect(detectFromUrl("https://www.governmentjobs.com/careers/sacramento")).toEqual({ platform: "NEOGOV", platformKey: "sacramento", canonicalUrl: "https://www.governmentjobs.com/careers/sacramento" });
   });
 });
 

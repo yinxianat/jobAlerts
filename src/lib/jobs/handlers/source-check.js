@@ -12,7 +12,7 @@
  */
 import { WorkError, enqueue } from "../queue.js";
 import { checkSource, recordFailure } from "../../sources/runner.js";
-import { isCheckSettled, linkMatchItemsToCheck, markRunsStarted, settleCheck, sourceCodeFor } from "../../sources/runs.js";
+import { isCheckSettled, linkMatchItemsToCheck, markRunsStarted, settleCheck, settleFromPrior, sourceCodeFor } from "../../sources/runs.js";
 import { sourceErrorMessage } from "../../sources/errors.js";
 import { PRIORITY, WORK_TYPES } from "../../catalog/index.js";
 import { localDate } from "../../time.js";
@@ -28,8 +28,13 @@ const MATCH_CHUNK = 500;
 export async function sourceCheckHandler(item, ctx) {
   const p = item.payload ?? {};
   if (typeof p.sourceId !== "string") throw new WorkError("invalid_input", "This check has no source.", { retryable: false });
-  // A crash after settling must not record the check twice.
-  if (await isCheckSettled(item.id)) return { sourceId: p.sourceId, alreadyRecorded: true };
+  // A crash after settling must not record the check twice. A settled item still gives its result
+  // to any run that joined it after the settlement (LEGACY, ENG-S1-4: an item sealed by the
+  // phase-1a worker and joined by the new web; a no-op otherwise).
+  if (await isCheckSettled(item.id)) {
+    await settleFromPrior(item.id);
+    return { sourceId: p.sourceId, alreadyRecorded: true };
+  }
   await markRunsStarted({ workItemId: item.id });
 
   const res = await checkSource(p.sourceId, {
@@ -76,7 +81,11 @@ export async function sourceCheckHandler(item, ctx) {
 export async function recordTerminalFailure(item, error) {
   const fresh = await prisma.workItem.findUnique({ where: { id: item.id }, select: { payload: true } });
   const p = fresh?.payload ?? item.payload ?? {};
-  if (typeof p.sourceId !== "string" || (await isCheckSettled(item.id))) return;
+  if (typeof p.sourceId !== "string") return;
+  if (await isCheckSettled(item.id)) {
+    await settleFromPrior(item.id); // LEGACY (ENG-S1-4); a no-op otherwise
+    return;
+  }
   const code = sourceCodeFor(error?.code);
   const source = await prisma.companySource.findUnique({ where: { id: p.sourceId } });
   if (source) await recordFailure(source, { code, detail: `work:${error?.code ?? "failed"}` }, { localDate: localDate() });

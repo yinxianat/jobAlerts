@@ -54,13 +54,15 @@ export async function resolveLog(id) {
 }
 
 /**
- * AI ledger: recent calls, today's spend vs ceilings, and grouping by feature/model/outcome.
+ * AI ledger: recent calls, today's spend vs ceilings, grouping by feature/model/outcome, and (phase 2,
+ * P2-5) today's spend per feature: research features combine their gather and extract steps, with the
+ * split shown, and generic-page spend is compared with its AI_GENERIC_SHARE sub-ceiling.
  * @param {{limit?:number}} [options]
  */
 export async function getAiCalls({ limit = 100 } = {}) {
   const dayStart = startOfLocalDay();
   const since = new Date(Date.now() - DAY_MS);
-  const [recent, groups, today, topUsers] = await Promise.all([
+  const [recent, groups, today, topUsers, featureToday] = await Promise.all([
     prisma.aiCall.findMany({ orderBy: { createdAt: "desc" }, take: clampLimit(limit, 100, 500) }),
     prisma.aiCall.groupBy({
       by: ["feature", "model", "outcome"], where: { createdAt: { gte: since } },
@@ -68,12 +70,31 @@ export async function getAiCalls({ limit = 100 } = {}) {
     }),
     prisma.aiCall.aggregate({ where: { createdAt: { gte: dayStart } }, _sum: { costMicros: true } }),
     prisma.aiCall.groupBy({ by: ["userId"], where: { createdAt: { gte: dayStart }, userId: { not: null } }, _sum: { costMicros: true }, orderBy: { _sum: { costMicros: "desc" } }, take: 10 }),
+    prisma.aiCall.groupBy({ by: ["feature"], where: { createdAt: { gte: dayStart } }, _count: { _all: true }, _sum: { costMicros: true, webSearches: true } }),
   ]);
   const settings = budgetSettings();
+  const perFeature = new Map();
+  for (const g of featureToday ?? []) {
+    const step = /\.(gather|extract)$/.exec(g.feature)?.[1] ?? null;
+    const feature = step ? g.feature.slice(0, -(step.length + 1)) : g.feature;
+    const row = perFeature.get(feature) ?? { feature, calls: 0, costMicros: 0, webSearches: 0, gatherCents: null, extractCents: null };
+    row.calls += g._count._all;
+    row.costMicros += g._sum.costMicros ?? 0;
+    row.webSearches += g._sum.webSearches ?? 0;
+    if (step) row[`${step}Cents`] = (row[`${step}Cents`] ?? 0) + Math.round((g._sum.costMicros ?? 0) / 10_000);
+    perFeature.set(feature, row);
+  }
+  const spendByFeature = [...perFeature.values()]
+    .map(({ costMicros, ...r }) => ({ ...r, costCents: Math.round(costMicros / 10_000) }))
+    .sort((a, b) => b.costCents - a.costCents || a.feature.localeCompare(b.feature));
   return {
     backend: aiBackend(),
     models: { strong: modelFor("strong"), fast: modelFor("fast") },
-    today: { spentCents: Math.round((today?._sum?.costMicros ?? 0) / 10_000), globalCeilingCents: settings.globalCents },
+    today: {
+      spentCents: Math.round((today?._sum?.costMicros ?? 0) / 10_000), globalCeilingCents: settings.globalCents,
+      genericCeilingCents: Math.floor(settings.globalCents * settings.genericShare),
+    },
+    spendByFeature,
     last24h: groups.map((g) => ({
       feature: g.feature, model: g.model, outcome: g.outcome, calls: g._count._all,
       inputTokens: g._sum.inputTokens ?? 0, outputTokens: g._sum.outputTokens ?? 0, cacheReadTokens: g._sum.cacheReadTokens ?? 0,

@@ -27,7 +27,7 @@ export function matchView(m, { displayName, staleDays = DEFAULT_STALE_DAYS, now 
   const days = Number.isInteger(staleDays) ? staleDays : DEFAULT_STALE_DAYS;
   const stale = STALE_STATUSES.includes(m.status) && now.getTime() - new Date(m.statusAt).getTime() > days * DAY;
   return {
-    id: m.id, score: m.score, band: matchBand(m.score), reasons: m.reasons, method: m.method, status: m.status, statusAt: m.statusAt, notes: m.notes,
+    id: m.id, score: m.score, band: matchBand(m.score), reasons: m.reasons, method: m.method, aiReasons: m.method === "AI" ? (m.aiReasons ?? null) : null, status: m.status, statusAt: m.statusAt, notes: m.notes,
     appliedAt: applied.length ? new Date(Math.max(...applied)).toISOString() : null,
     stale,
     hidden: m.hidden, hiddenByUser: m.hiddenByUser,

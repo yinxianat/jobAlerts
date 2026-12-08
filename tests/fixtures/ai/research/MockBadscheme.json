@@ -1,0 +1,85 @@
+{
+  "purpose": "data: and javascript: URLs in tool results and model output: excluded from sources, never stored or rendered.",
+  "gatherBlocks": [
+    {
+      "type": "server_tool_use",
+      "id": "srvtoolu_mock028",
+      "name": "web_search",
+      "input": {
+        "query": "MockBadscheme"
+      }
+    },
+    {
+      "type": "web_search_tool_result",
+      "tool_use_id": "srvtoolu_mock028",
+      "content": [
+        {
+          "type": "web_search_result",
+          "url": "javascript:alert(1)",
+          "title": "Click me",
+          "encrypted_content": "ZW5jcnlwdGVk",
+          "page_age": null
+        },
+        {
+          "type": "web_search_result",
+          "url": "data:text/html,<b>x</b>",
+          "title": "Data",
+          "encrypted_content": "ZW5jcnlwdGVk",
+          "page_age": null
+        },
+        {
+          "type": "web_search_result",
+          "url": "https://mock-careers.test/badscheme/about",
+          "title": "Mock Badscheme",
+          "encrypted_content": "ZW5jcnlwdGVk",
+          "page_age": null
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "text": "Results."
+    }
+  ],
+  "extractJson": {
+    "company.search": {
+      "candidates": [
+        {
+          "name": "Mock Badscheme",
+          "website": "javascript:alert(1)",
+          "hqCity": null,
+          "hqState": null,
+          "sectorGuess": "PRIVATE",
+          "hiringPageUrls": [
+            "data:text/html,<b>x</b>"
+          ],
+          "usajobsAgencyCode": null,
+          "whyThisOne": "Mock Badscheme matches the name you typed.",
+          "sourceUrls": [
+            "javascript:alert(1)"
+          ]
+        }
+      ]
+    },
+    "company.facts": {
+      "facts": [
+        {
+          "field": "website",
+          "value": "javascript:alert(1)",
+          "evidence": null,
+          "sourceUrl": "javascript:alert(1)",
+          "confidence": "high"
+        }
+      ]
+    },
+    "source.relink": {
+      "candidates": [
+        {
+          "url": "javascript:alert(1)",
+          "reason": "x",
+          "sourceUrl": "data:text/html,<b>x</b>"
+        }
+      ]
+    }
+  }
+}

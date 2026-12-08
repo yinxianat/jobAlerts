@@ -1,0 +1,79 @@
+{
+  "purpose": "Lead 'MockFetchError': a web_fetch_tool_result_error block. The URL is search-only, so it never supports a claim; toolErrors has web_fetch/url_not_accessible.",
+  "gatherBlocks": [
+    {
+      "type": "server_tool_use",
+      "id": "srvtoolu_mock012",
+      "name": "web_search",
+      "input": {
+        "query": "MockFetcherror"
+      }
+    },
+    {
+      "type": "web_search_tool_result",
+      "tool_use_id": "srvtoolu_mock012",
+      "content": [
+        {
+          "type": "web_search_result",
+          "url": "https://mock-careers.test/fetcherror/about",
+          "title": "Mock Fetcherror",
+          "encrypted_content": "ZW5jcnlwdGVk",
+          "page_age": null
+        }
+      ]
+    },
+    {
+      "type": "server_tool_use",
+      "id": "srvtoolu_mock013",
+      "name": "web_fetch",
+      "input": {
+        "url": "https://mock-careers.test/fetcherror/about"
+      }
+    },
+    {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "srvtoolu_mock013",
+      "content": {
+        "type": "web_fetch_tool_result_error",
+        "error_code": "url_not_accessible"
+      }
+    },
+    {
+      "type": "text",
+      "text": "The page could not be fetched."
+    }
+  ],
+  "extractJson": {
+    "company.search": {
+      "candidates": [
+        {
+          "name": "Mock Fetcherror",
+          "website": null,
+          "hqCity": null,
+          "hqState": null,
+          "sectorGuess": "PRIVATE",
+          "hiringPageUrls": [],
+          "usajobsAgencyCode": null,
+          "whyThisOne": "Mock Fetcherror matches the name you typed.",
+          "sourceUrls": [
+            "https://mock-careers.test/fetcherror/about"
+          ]
+        }
+      ]
+    },
+    "company.facts": {
+      "facts": [
+        {
+          "field": "sector",
+          "value": "PRIVATE",
+          "evidence": "Mock Fetcherror is a privately held company that makes test fixtures for engineers",
+          "sourceUrl": "https://mock-careers.test/fetcherror/about",
+          "confidence": "high"
+        }
+      ]
+    },
+    "source.relink": {
+      "candidates": []
+    }
+  }
+}

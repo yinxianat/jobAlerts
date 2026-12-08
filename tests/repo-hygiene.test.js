@@ -69,7 +69,7 @@ describe("secret patterns", async () => {
 });
 
 describe("platform config", () => {
-  it("HSTS, COOP and CSP in production builds; CSP img-src is self/data only (Brief v1 change 38)", async () => {
+  it("HSTS and COOP in production builds; the page CSP is per-request nonce based (V1-27, SEC-P2-15)", async () => {
     const saved = process.env.NODE_ENV;
     process.env.NODE_ENV = "production";
     try {
@@ -77,11 +77,18 @@ describe("platform config", () => {
       const { default: config } = await import("../next.config.mjs");
       const [all] = await config.headers();
       const keys = all.headers.map((h) => h.key);
-      expect(keys).toEqual(expect.arrayContaining(["Strict-Transport-Security", "Cross-Origin-Opener-Policy", "Content-Security-Policy"]));
-      expect(all.headers.find((h) => h.key === "Content-Security-Policy").value).toMatch(/img-src 'self' data:(;| blob:)/);
+      expect(keys).toEqual(expect.arrayContaining(["Strict-Transport-Security", "Cross-Origin-Opener-Policy"]));
     } finally {
       process.env.NODE_ENV = saved;
     }
+    // Phase 2 moved the page CSP to src/proxy.js (Next 16's renamed middleware) so each request gets a nonce.
+    const { buildCsp } = await import("../src/proxy.js");
+    const csp = buildCsp("n0nce");
+    const script = csp.split(";").map((d) => d.trim()).find((d) => d.startsWith("script-src"));
+    expect(script).toContain("'nonce-n0nce'");
+    expect(script).not.toContain("'unsafe-inline'"); // AI text reaches the page from phase 2 on
+    expect(csp).toMatch(/img-src 'self' data:(;| blob:)/); // no images from research URLs
+    expect(csp).toContain("frame-ancestors 'none'");
   });
 
   it("Railway's migrate step needs no devDependency (prisma.config.mjs does not import dotenv)", () => {

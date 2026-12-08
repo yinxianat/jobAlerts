@@ -17,13 +17,17 @@ import { SourceStatusChip } from "@/components/Chips.js";
 import FlagCard from "@/components/FlagCard.js";
 import RunBanner from "@/components/today/RunBanner.js";
 import AddByLink from "./AddByLink.js";
+import FindFreshLink from "./FindFreshLink.js";
+import { relinkOffered } from "#lib/client/research.js";
 
 /**
- * @param {{source:any, company:any, isAdmin:boolean, now:number, startReplace?:boolean, onChanged:() => void, onRemoved:(id:string) => void, onRestored:(id:string) => void}} props
+ * "Find fresh link" (V1-19) only on BROKEN, OUTDATED, PLATFORM_CHANGED and NEEDS_BROWSER pages.
+ * @param {{source:any, company:any, isAdmin:boolean, now:number, startReplace?:boolean, startRelink?:boolean, onChanged:() => void, onRemoved:(id:string) => void, onRestored:(id:string) => void}} props
  */
-export default function SourceRow({ source, company, isAdmin, now, startReplace = false, onChanged, onRemoved, onRestored }) {
+export default function SourceRow({ source, company, isAdmin, now, startReplace = false, startRelink = false, onChanged, onRemoved, onRestored }) {
   const { toast } = useToast();
-  const [mode, setMode] = useState(startReplace ? "replace" : null); // "rename" | "replace" | null
+  const canRelink = relinkOffered(source);
+  const [mode, setMode] = useState(startReplace ? "replace" : startRelink && canRelink ? "relink" : null); // "rename" | "replace" | "relink" | null
   const [label, setLabel] = useState(source.myWatch?.label || source.label || "");
   const [busy, setBusy] = useState(null);
   const [error, setError] = useState(null);
@@ -115,12 +119,13 @@ export default function SourceRow({ source, company, isAdmin, now, startReplace 
       {source.flag && !paused ? (
         <div className="mt-3">
           <FlagCard
-            flag={{ ...source.flag, sourceId: source.id, companyId: company.id, companyName: company.displayName || company.name, label: name }}
+            flag={{ ...source.flag, status: source.status, sourceId: source.id, companyId: company.id, companyName: company.displayName || company.name, label: name }}
             isAdmin={isAdmin}
             showCompany={false}
             onHide={() => onChanged()}
             onChanged={onChanged}
             onReplace={() => setMode("replace")}
+            onRelink={() => setMode("relink")}
           />
         </div>
       ) : null}
@@ -150,6 +155,19 @@ export default function SourceRow({ source, company, isAdmin, now, startReplace 
         </div>
       ) : null}
 
+      {mode === "relink" ? (
+        <FindFreshLink
+          sourceId={source.id}
+          onReplaced={() => {
+            setMode(null);
+            toast({ message: "Link replaced. The new page is being checked." });
+            onChanged();
+          }}
+          onPaste={() => setMode("replace")}
+          onClose={() => setMode(null)}
+        />
+      ) : null}
+
       {mode === "replace" ? (
         <div className="mt-3 rounded-md border border-border bg-surface-2 p-3">
           <p className="mb-2 font-semibold">Replace this hiring page</p>
@@ -177,6 +195,11 @@ export default function SourceRow({ source, company, isAdmin, now, startReplace 
         <Button variant="text" onClick={togglePause} loading={busy === "pause"}>
           {paused ? "Resume" : "Pause"}
         </Button>
+        {canRelink && !(source.flag && !paused) ? (
+          <Button variant="text" onClick={() => setMode(mode === "relink" ? null : "relink")}>
+            Find fresh link
+          </Button>
+        ) : null}
         <Button variant="text" onClick={() => setMode(mode === "replace" ? null : "replace")}>
           Edit link
         </Button>

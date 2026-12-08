@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:joblisting="http://www.neogov.com/namespaces/JobListing">
+  <channel>
+    <title>One Job Jobs</title>
+    <item>
+      <link>https://www.governmentjobs.com/careers/onejob/jobs/100-0</link>
+      <title>Clerk</title>
+      <joblisting:jobId>100</joblisting:jobId>
+    </item>
+  </channel>
+</rss>

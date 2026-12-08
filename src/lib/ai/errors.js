@@ -5,6 +5,8 @@
  *   REFUSAL        — the model declined: stop, never shop for a yes.
  *   INVALID_OUTPUT — the answer failed our schema checks.
  *   BUDGET         — our own spend ceiling (code ai_budget_reached) or one call already in flight (ai_busy).
+ * `retryable` (phase 2, V1-10): INFRASTRUCTURE and BUDGET/ai_busy may be retried later; a refusal,
+ * invalid output or ai_budget_reached may not (the budget case degrades quietly instead).
  */
 export const AiErrorKind = Object.freeze({
   INFRASTRUCTURE: "INFRASTRUCTURE",
@@ -27,6 +29,11 @@ export class AiError extends Error {
     this.code = code ?? CODE_FOR_KIND[kind];
     this.retryAfter = retryAfter;
     this.cause = cause;
+  }
+
+  /** @returns {boolean} whether trying again later can succeed */
+  get retryable() {
+    return this.kind === "INFRASTRUCTURE" || (this.kind === "BUDGET" && this.code === "ai_busy");
   }
 }
 

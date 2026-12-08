@@ -1,0 +1,55 @@
+{
+  "purpose": "A federal agency: the candidate proposes a USAJOBS agency code (VATA, valid in the e2e codelist). Facts: federal + FERS only via foundingPlatform = USAJOBS (Measured), never from this text.",
+  "gatherBlocks": [
+    {
+      "type": "server_tool_use",
+      "id": "srvtoolu_mock017",
+      "name": "web_search",
+      "input": {
+        "query": "MockFederal agency USAJOBS"
+      }
+    },
+    {
+      "type": "web_search_tool_result",
+      "tool_use_id": "srvtoolu_mock017",
+      "content": [
+        {
+          "type": "web_search_result",
+          "url": "https://www.usajobs.gov/search/results/?a=VATA",
+          "title": "Mock Federal Agency jobs - USAJOBS",
+          "encrypted_content": "ZW5jcnlwdGVk",
+          "page_age": null
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "text": "Mock Federal is a federal agency hiring through USAJOBS."
+    }
+  ],
+  "extractJson": {
+    "company.search": {
+      "candidates": [
+        {
+          "name": "Mock Federal Agency",
+          "website": null,
+          "hqCity": null,
+          "hqState": null,
+          "sectorGuess": "GOVERNMENT_FEDERAL",
+          "hiringPageUrls": [],
+          "usajobsAgencyCode": "VATA",
+          "whyThisOne": "Mock Federal Agency matches the name you typed.",
+          "sourceUrls": [
+            "https://www.usajobs.gov/search/results/?a=VATA"
+          ]
+        }
+      ]
+    },
+    "company.facts": {
+      "facts": []
+    },
+    "source.relink": {
+      "candidates": []
+    }
+  }
+}

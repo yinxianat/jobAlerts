@@ -90,10 +90,17 @@ test.describe("Jobs @ui", () => {
     // Profile title "Software Engineer": "Software Engineer" scores 68 (strong); "Software Developer" 53 (possible).
     await companyWith(user, [1, 2], { title: (id) => (id === 1 ? "Software Developer" : "Software Engineer") });
     const rows = (await user.api.get("/api/jobs?tab=new&sort=score")).json.jobs.map((j) => ({ t: j.posting.title, s: j.score, band: j.band }));
-    expect(rows, JSON.stringify(rows)).toEqual([
-      { t: "Software Engineer", s: 68, band: "strong" },
-      { t: "Software Developer", s: 53, band: "possible" },
+    // Phase 2 F6 (V1-25): AI may re-judge a borderline match, but never out of the possible band unless the
+    // rule score is >= 50 AND fit >= 75. The rule scores themselves are unchanged (68 strong, 53 possible).
+    expect(rows.map(({ t, band }) => ({ t, band })), JSON.stringify(rows)).toEqual([
+      { t: "Software Engineer", band: "strong" },
+      { t: "Software Developer", band: "possible" },
     ]);
+    expect(rows[0].s).toBe(68);
+    expect(rows[1].s).toBeGreaterThanOrEqual(40);
+    expect(rows[1].s).toBeLessThanOrEqual(59);
+    const ruleScores = await sql(`SELECT p."title", m."ruleScore" FROM "JobMatch" m JOIN "JobPosting" p ON p."id" = m."postingId" JOIN "User" u ON u."id" = m."userId" WHERE u."id" = $1 ORDER BY p."title"`, [user.id]);
+    expect(ruleScores.map((r) => [r.title, r.ruleScore])).toEqual([["Software Developer", 53], ["Software Engineer", 68]]);
     const newestFirst = (await user.api.get("/api/jobs?tab=new")).json.jobs.map((j) => j.band);
     expect(newestFirst).toEqual(["strong", "possible"]);
     const today = (await user.api.get("/api/today")).json;

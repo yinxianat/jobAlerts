@@ -77,8 +77,8 @@ test.describe("round 2", () => {
     await board("greenhouse", g.key, { jobs: jobs([1]) });
     await addCompany(user.api, g.url);
     const j = (await user.api.get("/api/jobs?tab=new")).json.jobs[0];
-    const at = new Date(Date.now() - 20 * 86_400_000);
-    at.setUTCHours(20, 0, 0, 0);
+    // 20 days + 2 h ago: always "No update for 20 days" whatever the time of day (setUTCHours(20) moved it forward before 20:00 UTC).
+    const at = new Date(Date.now() - 20 * 86_400_000 - 2 * 3_600_000);
     const r = await user.api.patch(`/api/jobs/${j.id}`, { status: "APPLIED", at: at.toISOString() });
     expect(r.status, r.text).toBe(200);
     const row = (await user.api.get("/api/jobs?tab=applied")).json.jobs[0];

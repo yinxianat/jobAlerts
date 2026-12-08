@@ -19,10 +19,12 @@ const { assertSafeConfig } = await import("#lib/env.js");
 const { default: prisma } = await import("#lib/db.js");
 
 async function selftest() {
-  await import("#lib/jobs/queue.js");
+  const { assertDoneHooks } = await import("#lib/jobs/queue.js");
+  await import("#lib/jobs/handlers/index.js"); // registers the done hooks, as the worker does
+  assertDoneHooks(); // ENG-S1-6: check runs finish through these hooks
   const rows = await prisma.$queryRaw`SELECT 1 AS ok`;
   if (rows?.[0]?.ok !== 1) throw new Error("database self-test returned an unexpected result");
-  console.log("worker selftest ok: #lib import + Prisma client + database reachable");
+  console.log("worker selftest ok: #lib import + done hooks registered + Prisma client + database reachable");
 }
 
 async function main() {

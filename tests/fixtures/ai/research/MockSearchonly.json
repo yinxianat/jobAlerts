@@ -1,0 +1,63 @@
+{
+  "purpose": "The cited URL appears only in search results (never fetched): it can never support a claim (SEC-P2-1).",
+  "gatherBlocks": [
+    {
+      "type": "server_tool_use",
+      "id": "srvtoolu_mock022",
+      "name": "web_search",
+      "input": {
+        "query": "MockSearchonly pension"
+      }
+    },
+    {
+      "type": "web_search_tool_result",
+      "tool_use_id": "srvtoolu_mock022",
+      "content": [
+        {
+          "type": "web_search_result",
+          "url": "https://www.calpers.ca.gov/page/employers/mock-searchonly",
+          "title": "Mock Searchonly - CalPERS",
+          "encrypted_content": "ZW5jcnlwdGVk",
+          "page_age": null
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "text": "Search result only."
+    }
+  ],
+  "extractJson": {
+    "company.search": {
+      "candidates": [
+        {
+          "name": "Mock Searchonly",
+          "website": null,
+          "hqCity": null,
+          "hqState": null,
+          "sectorGuess": "PRIVATE",
+          "hiringPageUrls": [],
+          "usajobsAgencyCode": null,
+          "whyThisOne": "Mock Searchonly matches the name you typed.",
+          "sourceUrls": [
+            "https://www.calpers.ca.gov/page/employers/mock-searchonly"
+          ]
+        }
+      ]
+    },
+    "company.facts": {
+      "facts": [
+        {
+          "field": "pension",
+          "value": "DEFINED_BENEFIT",
+          "evidence": "Mock Searchonly contracts with CalPERS to provide defined benefit pension benefits",
+          "sourceUrl": "https://www.calpers.ca.gov/page/employers/mock-searchonly",
+          "confidence": "high"
+        }
+      ]
+    },
+    "source.relink": {
+      "candidates": []
+    }
+  }
+}

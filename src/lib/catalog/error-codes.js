@@ -12,6 +12,8 @@ export const FEATURE_CODES = Object.freeze({
   probe_not_ready: { status: 409, message: "We're still checking that page. Try again in a moment." },
   probe_invalid: { status: 400, message: "That check result has expired. Check the page again." },
   probe_failed: { status: 422, message: "That page didn't pass the check. Fix the link and check it again." },
+  story_limit: { status: 409, message: "You have 300 stories, the most allowed. Delete one you no longer need to add another." },
+  generic_page_limit: { status: 409, message: "Accounts without AI can watch up to 5 general careers pages. Remove one, or ask the administrator to turn on AI for your account." },
   source_limit: { status: 409, message: "You're watching the most hiring pages allowed for one company (10). Remove one to add another." },
   source_belongs_to_other_company: { status: 409, message: "That hiring page belongs to another company in CareerPlans." },
   source_inactive: { status: 409, message: "This hiring page is no longer checked." },

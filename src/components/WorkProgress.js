@@ -32,8 +32,12 @@ function stepLine(progress) {
  * @param {() => void} [props.onCancelled]
  * @param {boolean} [props.cancellable]
  * @param {(value:any) => string} [props.describe] custom progress line (runs: "{done} of {total}")
+ * @param {string} [props.expectedText] replaces "usually {lo}–{hi} seconds" (research: "usually under a minute")
+ * @param {number} [props.slowAfterMs] when "Taking longer than usual" shows (default 2× the upper expected time)
+ * @param {string} [props.errorContext] errors.js context for the failure alert
+ * @param {any[]} [props.extraActions] extra buttons on the failure alert
  */
-export default function WorkProgress({ id, kind = "work", label, expectedSeconds = [20, 40], onDone, onFailed, onRetry, onCancelled, cancellable = true, describe }) {
+export default function WorkProgress({ id, kind = "work", label, expectedSeconds = [20, 40], onDone, onFailed, onRetry, onCancelled, cancellable = true, describe, expectedText, slowAfterMs, errorContext = "work", extraActions }) {
   const [value, setValue] = useState(null);
   const [failure, setFailure] = useState(null);
   const [cancelling, setCancelling] = useState(false);
@@ -72,12 +76,12 @@ export default function WorkProgress({ id, kind = "work", label, expectedSeconds
   }, [id, kind]);
 
   if (failure) {
-    return <ErrorAlert error={failure} context="work" onRetry={onRetry} />;
+    return <ErrorAlert error={failure} context={errorContext} onRetry={onRetry} extraActions={extraActions} />;
   }
 
   const [lo, hi] = expectedSeconds;
   const elapsed = Math.max(0, (now - startedAt) / 1000);
-  const slow = elapsed > hi * 2;
+  const slow = slowAfterMs ? elapsed * 1000 >= slowAfterMs : elapsed > hi * 2;
   const line = describe ? describe(value) : stepLine(value?.progress);
   return (
     <div className="rounded-md border border-border bg-surface p-4" role="status" aria-live="polite">
@@ -85,7 +89,7 @@ export default function WorkProgress({ id, kind = "work", label, expectedSeconds
         <p className="flex min-w-0 items-center gap-2 font-semibold">
           <span className="spinner text-accent" aria-hidden="true" />
           <span className="min-w-0 break-anywhere">
-            {label}… <span className="font-normal text-muted">usually {lo === hi ? lo : `${lo}–${hi}`} seconds</span>
+            {label}… <span className="font-normal text-muted">{expectedText || `usually ${lo === hi ? lo : `${lo}–${hi}`} seconds`}</span>
           </span>
         </p>
         {cancellable && kind === "work" ? (

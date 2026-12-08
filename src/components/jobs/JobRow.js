@@ -13,7 +13,7 @@ import { trackerLine, staleLine } from "#lib/client/tracker.js";
 import { WORKPLACE_LABEL } from "#lib/client/status.js";
 import Icon from "@/components/ui/icons.js";
 import { Badge } from "@/components/ui/Misc.js";
-import { JobStatusChip, ClosedBadge, reasonText } from "@/components/Chips.js";
+import { JobStatusChip, ClosedBadge, AiJudgment, reasonText } from "@/components/Chips.js";
 
 /** "Sacramento, CA (Hybrid)" */
 export function placeLine(posting) {
@@ -56,6 +56,7 @@ export default function JobRow({ match, showCompany = false, showStatus = false,
           {[showCompany ? match.company?.displayName || match.company?.name : null, place, tracker || (posted ? `posted ${posted}` : null)].filter(Boolean).join(" · ")}
         </p>
         {reasons.length ? <p className="text-[14px] text-muted break-anywhere">{reasons.join(" · ")}</p> : null}
+        <AiJudgment match={match} compact />
       </div>
       <div className="flex flex-none items-center gap-1">
         {actions}

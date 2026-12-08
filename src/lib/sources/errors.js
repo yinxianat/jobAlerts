@@ -82,7 +82,7 @@ export const SOURCE_ERRORS = Object.freeze({
     "SmartRecruiters answers 200 with an empty list for an unknown company, so a typo and an empty board look the same (ENG-10).",
     false, ["add_anyway"], { probeOnly: true }),
   unsupported_platform: c(null, 422, "This page uses {platform}, which CareerPlans can't read yet.",
-    "Detected a phase-2 platform (Workday, Workable, NEOGOV).",
+    "Detected a platform CareerPlans doesn't read yet (Workday: it blocks automated access, ENG-P2-10). Suggest the company's other careers page.",
     false, [], { probeOnly: true }),
 });
 

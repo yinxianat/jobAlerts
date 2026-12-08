@@ -1,13 +1,17 @@
 /**
- * Source probe (plan §8.2 as amended by Brief v1 changes 21, 23 and 31): detect the platform
+ * Source probe (plan §8.2 as amended by Brief v1 changes 21, 23 and 31, and phase 2 V1-21..24): detect the platform
  * from the URL pattern first (free), otherwise fetch the page once (10 s, 2 MB) and look for
  * an embedded board, then run the adapter's **first page only** to count jobs.
+ * When nothing is detected, the page itself is read as a generic careers page (F5, deterministic
+ * link pass only: the probe never calls AI). robots.txt is checked before that page fetch.
  * Never throws for an expected failure: the result says why and what the user can do.
  */
 import { politeFetch } from "./fetcher.js";
 import { SourceError, sourceErrorActions, sourceErrorMessage } from "./errors.js";
 import { adapterFor, detectFromUrl, detectUnsupported } from "./adapters/index.js";
 import { lookupAgency } from "./adapters/usajobs.js";
+import { canonicalPageUrl, extractGenericJobs, platformKeyFor } from "./adapters/generic.js";
+import { assertRobotsAllowed } from "./robots.js";
 import { nameFromKey, tryUrl } from "./adapters/common.js";
 import { extractLinks, greenhouseEmbedToken, looksLikeJavaScriptShell, pageTitle } from "../extract.js";
 import { PLATFORM_LABELS } from "../catalog/index.js";
@@ -43,12 +47,46 @@ function findEmbeddedBoard(html, pageUrl) {
 }
 
 /**
+ * F5 deterministic pass on the page the probe already fetched (no second fetch, never AI).
+ * ≥ 3 job-like links → ok. 1–2 → ok with `needsAi: true` (wave 2 reads it with AI; until then
+ * its checks fail with ai_unavailable). 0 → not_a_job_board, or needs_browser for a JS shell.
+ * @param {{url:string, text:string}} page
+ */
+async function probeGeneric(page) {
+  const final = tryUrl(page.url);
+  if (!final || final.protocol !== "https:") return failure(looksLikeJavaScriptShell(page.text) ? "needs_browser" : "not_a_job_board");
+  let read;
+  let canonical;
+  try {
+    read = await extractGenericJobs(page.text, final.href);
+    canonical = await canonicalPageUrl(final.href);
+  } catch {
+    return failure("not_a_job_board");
+  }
+  if (!canonical) return failure("url_blocked");
+  if (read.jsShell && read.needsAi) return failure("needs_browser");
+  if (read.jobs.length === 0) return failure("not_a_job_board");
+  return {
+    ok: true,
+    platform: "GENERIC_HTML",
+    platformKey: platformKeyFor(canonical),
+    canonicalUrl: canonical,
+    companyNameGuess: (read.pageTitle || final.hostname.replace(/^www\./, "")).slice(0, 120),
+    jobCount: read.jobs.length,
+    sampleTitles: read.jobs.slice(0, SAMPLE_TITLES).map((j) => j.title),
+    complete: true,
+    needsAi: read.needsAi,
+  };
+}
+
+/**
  * Probe a pasted hiring-page URL (or a bare USAJOBS agency code).
  * @param {string} url
  * @param {{signal?:AbortSignal, fetcher?:Function}} [options] `fetcher` defaults to politeFetch
  * @returns {Promise<{ok:true, platform:string, platformKey:string, canonicalUrl:string, companyNameGuess:string, jobCount:number, sampleTitles:string[], complete:boolean}
  *   | {ok:false, errorCode:string, message:string, actions:string[], candidate?:object}>}
  *   `candidate` is present only for `not_found_or_empty`, so "Add anyway" can add it.
+ *   A GENERIC_HTML result also carries `needsAi` (fewer than 3 job links; wave 2 reads it with AI).
  */
 export async function probeSource(url, { signal, fetcher = politeFetch } = {}) {
   const input = typeof url === "string" ? url.trim() : "";
@@ -62,6 +100,8 @@ export async function probeSource(url, { signal, fetcher = politeFetch } = {}) {
     if (!tryUrl(input)) return failure("url_blocked");
     let page;
     try {
+      // robots.txt before the first fetch of a page that may turn out to be generic (V1-24).
+      await assertRobotsAllowed(input, { signal, fetcher });
       page = await fetcher(input, { signal, accept: "html" });
     } catch (err) {
       return fromError(err);
@@ -76,7 +116,7 @@ export async function probeSource(url, { signal, fetcher = politeFetch } = {}) {
       if (found.unsupported) return failure("unsupported_platform", { platform: PLATFORM_LABELS[found.unsupported] });
       hit = found.hit ?? null;
     }
-    if (!hit) return failure(looksLikeJavaScriptShell(page.text) ? "needs_browser" : "not_a_job_board");
+    if (!hit) return probeGeneric(page);
     pageTitleGuess = pageTitle(page.text);
   }
 

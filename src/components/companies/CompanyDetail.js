@@ -1,8 +1,8 @@
 "use client";
 /**
- * Company detail (UX §9.3, phase-1 parts): Overview (hiring pages with
- * per-user actions and flags, notes, ★ Target, Check now, stop watching)
- * and Openings. No facts research or Prep/Practice tabs in phase 1.
+ * Company detail (UX §9.3): Overview (company facts with provenance, hiring
+ * pages with per-user actions, flags and "Find fresh link", notes, ★ Target,
+ * Check now, stop watching) and Openings. No Prep/Practice tabs yet.
  */
 import { useState } from "react";
 import Link from "next/link";
@@ -24,14 +24,15 @@ import { TargetToggle } from "./CompaniesList.js";
 import SourceRow from "./SourceRow.js";
 import AddByLink from "./AddByLink.js";
 import Openings from "./Openings.js";
+import CompanyFacts from "./CompanyFacts.js";
 
 const TABS = [
   { id: "overview", label: "Overview" },
   { id: "openings", label: "Openings" },
 ];
 
-/** @param {{id:string, initialTab:"overview"|"openings", replaceSourceId?:string|null}} props */
-export default function CompanyDetail({ id, initialTab, replaceSourceId }) {
+/** @param {{id:string, initialTab:"overview"|"openings", replaceSourceId?:string|null, relinkSourceId?:string|null}} props */
+export default function CompanyDetail({ id, initialTab, replaceSourceId, relinkSourceId }) {
   const router = useRouter();
   const { user } = useUser();
   const isAdmin = Boolean(user?.isAdmin || user?.role === "ADMIN");
@@ -170,6 +171,7 @@ export default function CompanyDetail({ id, initialTab, replaceSourceId }) {
       <div role="tabpanel" id={`cd-panel-${tab}`} aria-labelledby={`cd-${tab}`} className="mt-4">
         {tab === "overview" ? (
           <div className="space-y-8">
+            <CompanyFacts companyId={company.id} companyName={name} facts={data.facts} isAdmin={isAdmin} onChanged={refresh} />
             <section>
               <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-[20px] font-semibold">Hiring pages</h2>
@@ -217,6 +219,7 @@ export default function CompanyDetail({ id, initialTab, replaceSourceId }) {
                       isAdmin={isAdmin}
                       now={now}
                       startReplace={replaceSourceId === s.id}
+                      startRelink={relinkSourceId === s.id}
                       onChanged={refresh}
                       onRemoved={hide}
                       onRestored={unhide}

@@ -7,6 +7,10 @@ import { recordTerminalFailure, sourceCheckHandler } from "./source-check.js";
 import { sourceProbeHandler } from "./source-probe.js";
 import { matchPostingHandler, matchRescoreHandler, matchWatchHandler } from "./match.js";
 import { purgeHandler } from "./purge.js";
+import { matchAiHandler } from "./match-ai.js";
+import { companySearchHandler } from "./company-search.js";
+import { companyFactsHandler } from "./company-facts.js";
+import { sourceRelinkHandler } from "./source-relink.js";
 import { setDoneHooks } from "../queue.js";
 import { finishRunsForItem } from "../../sources/runs.js";
 
@@ -18,6 +22,11 @@ export const HANDLERS = Object.freeze({
   "match.watch": matchWatchHandler,
   "match.rescore": matchRescoreHandler,
   "maintenance.purge": purgeHandler,
+  // F6 (V1-25, Backend-Sources): never linked to runs, so no done/terminal hooks.
+  "match.ai": matchAiHandler,
+  "company.search": companySearchHandler, // F1 (Backend-Research)
+  "company.facts": companyFactsHandler, // F2 (Backend-Research)
+  "source.relink": sourceRelinkHandler, // F3 (Backend-Research)
 });
 
 /**

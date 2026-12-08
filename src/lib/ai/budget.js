@@ -9,20 +9,26 @@
  * - One in-flight call per user, and each call reserves its worst-case cost before it starts:
  *   a reservation is an AiCall row with outcome "in_flight", settled when the call ends.
  *   Reservations are serialised per user with a transaction-scoped advisory lock.
+ * - Phase 2 (V1-10, V1-24): background calls take the same lock (key "__background__") with at most
+ *   BACKGROUND_MAX_IN_FLIGHT (2) in flight. Background generic-page extraction (`source.generic`) has its
+ *   own sub-ceiling, AI_GENERIC_SHARE (a fraction, default 0.1) of the global ceiling.
  */
 import prisma from "../db.js";
 import { positiveNumberFromEnv } from "../env.js";
 import { startOfLocalDay, secondsUntilLocalMidnight } from "../time.js";
+import { AI_FEATURES, BACKGROUND_MAX_IN_FLIGHT } from "./research-limits.js";
 
 export const DEFAULTS = Object.freeze({ user: 200, admin: 2000, global: 3000 });
 export const BACKGROUND_SHARE = 0.8;
+/** Default AI_GENERIC_SHARE: background generic-page spend may use this fraction of the global ceiling (V1-24). */
+export const GENERIC_SHARE_DEFAULT = 0.1;
 /** A reservation older than this is treated as abandoned (process crashed mid-call). */
 export const RESERVATION_STALE_MS = 15 * 60 * 1000;
 const CENT_MICROS = 10_000;
 
 /**
  * Budget settings, each with whether the env value was usable (invalid ones are diagnostics).
- * @returns {{userCents:number, adminCents:number, globalCents:number, invalid:string[]}}
+ * @returns {{userCents:number, adminCents:number, globalCents:number, genericShare:number, invalid:string[]}}
  */
 export function budgetSettings() {
   const user = positiveNumberFromEnv("AI_DAILY_BUDGET_CENTS", DEFAULTS.user);
@@ -32,7 +38,11 @@ export function budgetSettings() {
   if (!user.valid) invalid.push("AI_DAILY_BUDGET_CENTS");
   if (!admin.valid) invalid.push("AI_ADMIN_DAILY_BUDGET_CENTS");
   if (!global.valid) invalid.push("AI_GLOBAL_DAILY_BUDGET_CENTS");
-  return { userCents: user.value, adminCents: admin.value, globalCents: global.value, invalid };
+  // A fraction in (0, 1]; anything else (including "10" meaning 10%) falls back to the default and is reported.
+  const share = positiveNumberFromEnv("AI_GENERIC_SHARE", GENERIC_SHARE_DEFAULT);
+  const genericValid = share.valid && share.value <= 1;
+  if (!genericValid) invalid.push("AI_GENERIC_SHARE");
+  return { userCents: user.value, adminCents: admin.value, globalCents: global.value, genericShare: genericValid ? share.value : GENERIC_SHARE_DEFAULT, invalid };
 }
 
 /**
@@ -65,17 +75,21 @@ export async function getAiUsage(user) {
  * Can this user (or background work, userId null) start a call costing up to `costMicros`?
  * Read-only; `reserveBudget` is the enforcing version.
  * @param {string|null} userId
- * @param {{costMicros?:number, db?:object}} [options]
+ * @param {{costMicros?:number, db?:object, feature?:string}} [options] `feature` applies the generic sub-ceiling to background `source.generic`
  * @returns {Promise<{allowed:boolean, remainingCents:number, retryAfter?:number}>}
  */
-export async function checkBudget(userId, { costMicros = 0, db = prisma } = {}) {
+export async function checkBudget(userId, { costMicros = 0, db = prisma, feature } = {}) {
   const settings = budgetSettings();
   const globalMicros = settings.globalCents * CENT_MICROS;
   const globalSpent = await spentMicros(db, {});
   const retryAfter = secondsUntilLocalMidnight();
 
   if (!userId) {
-    const remaining = globalMicros * BACKGROUND_SHARE - globalSpent;
+    let remaining = globalMicros * BACKGROUND_SHARE - globalSpent;
+    if (feature === AI_FEATURES.genericExtract) {
+      const genericSpent = await spentMicros(db, { userId: null, feature: AI_FEATURES.genericExtract });
+      remaining = Math.min(remaining, globalMicros * settings.genericShare - genericSpent);
+    }
     return remaining >= costMicros && remaining > 0
       ? { allowed: true, remainingCents: Math.floor(remaining / CENT_MICROS) }
       : { allowed: false, remainingCents: 0, retryAfter };
@@ -89,26 +103,26 @@ export async function checkBudget(userId, { costMicros = 0, db = prisma } = {}) 
     : { allowed: false, remainingCents: Math.max(0, Math.floor(remaining / CENT_MICROS)), retryAfter };
 }
 
+/** Seconds a caller should wait after `ai_busy` (research and F6 items back off 30 s, V1-10). */
+export const BUSY_RETRY_AFTER_S = 30;
+
 /**
- * Reserve a call: enforce one in-flight call per user, then the budget, then write an
- * "in_flight" AiCall row holding the worst-case cost.
- * @param {{userId:string|null, feature:string, model:string, worstCaseMicros:number}} input
+ * Reserve a call: enforce the in-flight limit (one per user, BACKGROUND_MAX_IN_FLIGHT for background),
+ * then the budget, then write an "in_flight" AiCall row holding the worst-case cost.
+ * @param {{userId:string|null, feature:string, model:string, worstCaseMicros:number, subjectId?:string|null}} input
  * @returns {Promise<{ok:true, reservationId:string}|{ok:false, code:"ai_budget_reached"|"ai_busy", retryAfter?:number}>}
  */
-export async function reserveBudget({ userId, feature, model, worstCaseMicros }) {
+export async function reserveBudget({ userId, feature, model, worstCaseMicros, subjectId = null }) {
   return prisma.$transaction(async (tx) => {
     const lockKey = userId ?? "__background__";
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ai:${lockKey}`}))`;
-    if (userId) {
-      const busy = await tx.aiCall.findFirst({
-        where: { userId, outcome: "in_flight", createdAt: { gt: new Date(Date.now() - RESERVATION_STALE_MS) } },
-        select: { id: true },
-      });
-      if (busy) return { ok: false, code: "ai_busy", retryAfter: 5 };
-    }
-    const budget = await checkBudget(userId, { costMicros: worstCaseMicros, db: tx });
+    const inFlight = await tx.aiCall.count({
+      where: { userId: userId ?? null, outcome: "in_flight", createdAt: { gt: new Date(Date.now() - RESERVATION_STALE_MS) } },
+    });
+    if (inFlight >= (userId ? 1 : BACKGROUND_MAX_IN_FLIGHT)) return { ok: false, code: "ai_busy", retryAfter: BUSY_RETRY_AFTER_S };
+    const budget = await checkBudget(userId, { costMicros: worstCaseMicros, db: tx, feature });
     if (!budget.allowed) return { ok: false, code: "ai_budget_reached", retryAfter: budget.retryAfter };
-    const row = await tx.aiCall.create({ data: { userId, feature, model, outcome: "in_flight", costMicros: worstCaseMicros }, select: { id: true } });
+    const row = await tx.aiCall.create({ data: { userId, feature, subjectId, model, outcome: "in_flight", costMicros: worstCaseMicros }, select: { id: true } });
     return { ok: true, reservationId: row.id };
   });
 }
@@ -128,6 +142,6 @@ export async function settleReservation(reservationId, result) {
  * @param {{userId:string|null, feature:string, model:string, detail:string}} input
  * @returns {Promise<void>}
  */
-export async function recordBlocked({ userId, feature, model, detail }) {
-  await prisma.aiCall.create({ data: { userId, feature, model, outcome: "budget_blocked", costMicros: 0, detail } });
+export async function recordBlocked({ userId, feature, model, detail, subjectId = null }) {
+  await prisma.aiCall.create({ data: { userId, feature, subjectId, model, outcome: "budget_blocked", costMicros: 0, detail } });
 }

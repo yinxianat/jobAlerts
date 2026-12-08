@@ -1,0 +1,70 @@
+{
+  "purpose": "Lead 'MockNoProbe': the hiring page IS in sources, but the board (key mocknoprobe) must fail the probe (QA: serve 404). Shown greyed, 'Couldn't verify a hiring page'.",
+  "gatherBlocks": [
+    {
+      "type": "server_tool_use",
+      "id": "srvtoolu_mock011",
+      "name": "web_search",
+      "input": {
+        "query": "MockNoprobe jobs"
+      }
+    },
+    {
+      "type": "web_search_tool_result",
+      "tool_use_id": "srvtoolu_mock011",
+      "content": [
+        {
+          "type": "web_search_result",
+          "url": "https://boards.greenhouse.io/mocknoprobe",
+          "title": "Jobs at Mock Noprobe",
+          "encrypted_content": "ZW5jcnlwdGVk",
+          "page_age": null
+        },
+        {
+          "type": "web_search_result",
+          "url": "https://mock-careers.test/noprobe/about",
+          "title": "Mock Noprobe",
+          "encrypted_content": "ZW5jcnlwdGVk",
+          "page_age": null
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "text": "Mock Noprobe lists jobs on Greenhouse."
+    }
+  ],
+  "extractJson": {
+    "company.search": {
+      "candidates": [
+        {
+          "name": "Mock Noprobe",
+          "website": null,
+          "hqCity": null,
+          "hqState": null,
+          "sectorGuess": "PRIVATE",
+          "hiringPageUrls": [
+            "https://boards.greenhouse.io/mocknoprobe"
+          ],
+          "usajobsAgencyCode": null,
+          "whyThisOne": "Mock Noprobe matches the name you typed.",
+          "sourceUrls": [
+            "https://boards.greenhouse.io/mocknoprobe"
+          ]
+        }
+      ]
+    },
+    "company.facts": {
+      "facts": []
+    },
+    "source.relink": {
+      "candidates": [
+        {
+          "url": "https://boards.greenhouse.io/mocknoprobe",
+          "reason": "Search result for the company's jobs.",
+          "sourceUrl": "https://boards.greenhouse.io/mocknoprobe"
+        }
+      ]
+    }
+  }
+}

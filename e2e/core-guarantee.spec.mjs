@@ -120,6 +120,7 @@ test.describe("core guarantee", () => {
     await board("greenhouse", b.key, { jobs: jobs([1, 2, 3]) });
     const added = await addCompany(user.api, b.url);
     await board("greenhouse", b.key, { jobs: jobs([1, 2, 3, 4]), delayMs: 3000 });
+    const [{ since }] = await sql(`SELECT (now() AT TIME ZONE 'UTC')::text AS since`);
     const r1 = await forceCheck(user.api, user.id, added.source.id);
     const r2 = await forceCheck(user.api, user.id, added.source.id);
     const [a, c] = await Promise.all([waitRun(user.api, r1), waitRun(user.api, r2)]);
@@ -128,6 +129,9 @@ test.describe("core guarantee", () => {
     expect(n).toBe(4);
     const [{ items }] = await sql(`SELECT count(DISTINCT "workItemId")::int AS items FROM "CheckRunSource" WHERE "runId" IN ($1, $2)`, [r1, r2]);
     expect(items).toBe(1);
+    // Only one fetch: exactly one source.check item for this source since the two checks started (ENG-S1-5).
+    const [{ checks }] = await sql(`SELECT count(*)::int AS checks FROM "WorkItem" WHERE type = 'source.check' AND payload->>'sourceId' = $1 AND "createdAt" >= $2::timestamp`, [added.source.id, since]);
+    expect(checks).toBe(1);
   });
 
   test("a large board (3,000 roles) is checked completely; then dropping 500 closes exactly 500", async ({ user }) => {

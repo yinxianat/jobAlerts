@@ -1,0 +1,69 @@
+{
+  "purpose": "Tracking-param variant: the model cites the source URL plus ?utm_source=x#top. Canonicalisation matches it, and the stored/rendered URL must be the sources string (no utm).",
+  "gatherBlocks": [
+    {
+      "type": "server_tool_use",
+      "id": "srvtoolu_mock027",
+      "name": "web_fetch",
+      "input": {
+        "url": "https://mock-careers.test/tracking/about?lang=en"
+      }
+    },
+    {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "srvtoolu_mock027",
+      "content": {
+        "type": "web_fetch_result",
+        "url": "https://mock-careers.test/tracking/about?lang=en",
+        "retrieved_at": "2026-12-03T12:00:00Z",
+        "content": {
+          "type": "document",
+          "title": "Mock Tracking",
+          "citations": null,
+          "source": {
+            "type": "text",
+            "media_type": "text/plain",
+            "data": "Mock Tracking Corp is a privately held analytics company headquartered in Seattle, Washington, founded in 2015."
+          }
+        }
+      }
+    },
+    {
+      "type": "text",
+      "text": "Fetched."
+    }
+  ],
+  "extractJson": {
+    "company.search": {
+      "candidates": [
+        {
+          "name": "Mock Tracking",
+          "website": null,
+          "hqCity": null,
+          "hqState": null,
+          "sectorGuess": "PRIVATE",
+          "hiringPageUrls": [],
+          "usajobsAgencyCode": null,
+          "whyThisOne": "Mock Tracking matches the name you typed.",
+          "sourceUrls": [
+            "https://mock-careers.test/tracking/about?utm_source=x&lang=en#top"
+          ]
+        }
+      ]
+    },
+    "company.facts": {
+      "facts": [
+        {
+          "field": "sector",
+          "value": "PRIVATE",
+          "evidence": "Mock Tracking Corp is a privately held analytics company headquartered in Seattle, Washington",
+          "sourceUrl": "https://mock-careers.test/tracking/about?utm_source=x&lang=en#top",
+          "confidence": "high"
+        }
+      ]
+    },
+    "source.relink": {
+      "candidates": []
+    }
+  }
+}

@@ -28,9 +28,17 @@
  * - **Sweep** (`sweepUnfinishedRuns`): settles PENDING rows whose item is terminal without a
  *   settlement, re-evaluates unfinished runs, and force-finishes a run past RUN_SWEEP_AGE_MS that
  *   nothing will ever finish.
+ * - **Deadlocks** (ENG-S1-3): the FOR SHARE join, the FOR UPDATE settle and concurrent creations'
+ *   unique-index waits can rarely form a cycle (40P01) or wait past a lock timeout (55P03).
+ *   `createRunWithChecks` runs under a savepoint and retries once from it; a settle that fails is
+ *   retried by its work item.
+ * - **Legacy shim** (ENG-S1-1, ENG-S1-4; ONE RELEASE): runs and items written the phase-1a way
+ *   (`payload.runIds`, `payload.sealed`) by the old web process during the S-1 deploy are adopted
+ *   at settle time and by the sweep. Remove it in the phase-2 cleanup migration task.
  */
 import { randomUUID } from "node:crypto";
 import prisma from "../db.js";
+import { logger } from "../logger.js";
 import { enqueue, enqueueMany } from "../jobs/queue.js";
 import { PRIORITY, WORK_TYPES } from "../catalog/index.js";
 import { RUN_STALL_MS, RUN_SWEEP_AGE_MS, RUN_TX, shortestStaleLockMs } from "../timeouts.js";
@@ -106,7 +114,11 @@ async function attachChecks(db, { sourceIds, scheduled, payloadExtra }) {
       FOR SHARE`;
     for (const row of active) items.set(row.dedupeKey.slice("check:".length), row.id);
     const missing = remaining.filter((id) => !items.has(id));
-    const inserted = await enqueueMany(db, WORK_TYPES.SOURCE_CHECK, missing.map((sourceId) => ({ dedupeKey: checkKey(sourceId), payload: { sourceId, ...payloadExtra } })), {
+    // A generic page's check carries `generic: true`: the queue gives it the longer AI deadline (R8).
+    const generic = missing.length
+      ? new Set((await db.companySource.findMany({ where: { id: { in: missing }, platform: "GENERIC_HTML" }, select: { id: true } })).map((s) => s.id))
+      : new Set();
+    const inserted = await enqueueMany(db, WORK_TYPES.SOURCE_CHECK, missing.map((sourceId) => ({ dedupeKey: checkKey(sourceId), payload: { sourceId, ...payloadExtra, ...(generic.has(sourceId) ? { generic: true } : {}) } })), {
       priority: scheduled ? PRIORITY.CHECK_SCHEDULED : PRIORITY.CHECK_MANUAL,
       scheduled,
     });
@@ -119,6 +131,24 @@ async function attachChecks(db, { sourceIds, scheduled, payloadExtra }) {
   }
   if (remaining.length > 0) throw new Error("createRunWithChecks: could not attach a check");
   return { items, fresh };
+}
+
+/** Postgres codes after which a run-creating transaction is retried once (ENG-S1-3). */
+const RETRYABLE_TX_CODES = new Set(["40P01", "55P03"]); // deadlock_detected, lock_not_available
+
+/**
+ * Whether an error is a deadlock (40P01) or a lock timeout (55P03), however Prisma or the pg
+ * adapter wrapped it.
+ * @param {unknown} err
+ * @returns {boolean}
+ */
+export function isRetryableTxError(err) {
+  for (let e = err, depth = 0; e && typeof e === "object" && depth < 6; e = e.cause, depth += 1) {
+    const codes = [e.code, e.originalCode, e.meta?.code, e.meta?.driverAdapterError?.cause?.originalCode, e.meta?.driverAdapterError?.cause?.code];
+    if (codes.some((c) => RETRYABLE_TX_CODES.has(c))) return true;
+    if (/deadlock detected|lock timeout|could not obtain lock|\b(40P01|55P03)\b/i.test(String(e.message ?? ""))) return true;
+  }
+  return false;
 }
 
 /**
@@ -134,7 +164,26 @@ async function attachChecks(db, { sourceIds, scheduled, payloadExtra }) {
  * @returns {Promise<{checkRunId:string, created:boolean, enqueued:number, adopted:number, skipped:number, matchWorkItemId:string|null}>}
  *   `adopted` counts sources that joined an active check (copied or pending)
  */
-export async function createRunWithChecks({ db, trigger, localDate, sourceIds, requestedById = null, companyId = null, scheduleKey = null, skipRecentOk = false, payloadExtra = {}, matchWatch = null }) {
+export async function createRunWithChecks(input) {
+  // ENG-S1-3: the join's FOR SHARE, a settle's FOR UPDATE and concurrent creations' unique-index
+  // waits can rarely form a cycle (40P01) or wait past a lock timeout (55P03). The work runs under
+  // a savepoint, so Postgres aborting it rolls back only this run's statements; it is retried once.
+  const { db } = input;
+  await db.$executeRaw`SAVEPOINT run_create`;
+  let r;
+  try {
+    r = await createRunOnce(input);
+  } catch (err) {
+    if (!isRetryableTxError(err)) throw err;
+    await db.$executeRaw`ROLLBACK TO SAVEPOINT run_create`;
+    await logger.warn("runs", "Run creation hit a deadlock or lock timeout; retrying once", { detail: String(err?.message ?? err).slice(0, 200) });
+    r = await createRunOnce(input);
+  }
+  await db.$executeRaw`RELEASE SAVEPOINT run_create`;
+  return r;
+}
+
+async function createRunOnce({ db, trigger, localDate, sourceIds, requestedById = null, companyId = null, scheduleKey = null, skipRecentOk = false, payloadExtra = {}, matchWatch = null }) {
   const runId = randomUUID();
   const unique = [...new Set(sourceIds)].sort();
   if (scheduleKey) {
@@ -176,12 +225,7 @@ export async function createRunWithChecks({ db, trigger, localDate, sourceIds, r
   const { items, fresh } = await attachChecks(db, { sourceIds: toCheck, scheduled: trigger === "SCHEDULED", payloadExtra });
   // Join step (3), as a new statement: a joined item that is already settled gives this run a copy of its own result.
   const joinedIds = [...items.values()].filter((id) => !fresh.has(id));
-  const settled = joinedIds.length
-    ? new Map((await db.$queryRaw`
-        SELECT DISTINCT ON ("workItemId") * FROM "SourceCheck"
-        WHERE "workItemId" = ANY(${joinedIds}::text[])
-        ORDER BY "workItemId", "createdAt"`).map((c) => [c.workItemId, c]))
-    : new Map();
+  const settled = await settledChecks(db, joinedIds);
   const copies = new Set(toCheck.filter((sourceId) => settled.has(items.get(sourceId))));
   if (copies.size) {
     const made = await db.sourceCheck.createManyAndReturn({
@@ -213,38 +257,143 @@ export async function createRunWithChecks({ db, trigger, localDate, sourceIds, r
 }
 
 /**
- * Whether a check item is settled: a SourceCheck with its `workItemId` exists (ENG-P2-2).
+ * The result each settled check item was settled with: its oldest SourceCheck with that
+ * `workItemId` (ENG-P2-2). LEGACY (ENG-S1-4): an item sealed by the phase-1a worker
+ * (`payload.sealed`) is settled too, with the SourceCheck it wrote for a run in its `payload.runIds`.
+ * @param {object} db
+ * @param {string[]} itemIds
+ * @returns {Promise<Map<string, object>>} itemId → SourceCheck row
+ */
+async function settledChecks(db, itemIds) {
+  if (itemIds.length === 0) return new Map();
+  const rows = await db.$queryRaw`
+    SELECT DISTINCT ON ("itemId") * FROM (
+      SELECT c."workItemId" AS "itemId", 0 AS "legacyRank", c.* FROM "SourceCheck" c
+      WHERE c."workItemId" = ANY(${itemIds}::text[])
+      UNION ALL
+      -- LEGACY shim (ENG-S1-4), remove in the phase-2 cleanup migration task.
+      SELECT w."id" AS "itemId", 1 AS "legacyRank", c.* FROM "WorkItem" w
+      JOIN "SourceCheck" c ON c."sourceId" = w."payload"->>'sourceId' AND c."workItemId" IS NULL
+        AND c."runId" IN (SELECT jsonb_array_elements_text(CASE WHEN jsonb_typeof(w."payload"->'runIds') = 'array' THEN w."payload"->'runIds' ELSE '[]'::jsonb END))
+      WHERE w."id" = ANY(${itemIds}::text[]) AND w."payload"->>'sealed' = 'true'
+    ) s
+    ORDER BY "itemId", "legacyRank", "createdAt"`;
+  return new Map(rows.map((c) => [c.itemId, c]));
+}
+
+/**
+ * Whether a check item is settled: a SourceCheck with its `workItemId` exists (ENG-P2-2), or it is
+ * a legacy sealed item (ENG-S1-4, see `settledChecks`).
  * @param {string} workItemId
  * @param {{db?:object}} [options]
  * @returns {Promise<boolean>}
  */
 export async function isCheckSettled(workItemId, { db = prisma } = {}) {
-  return Boolean(await db.sourceCheck.findFirst({ where: { workItemId }, select: { id: true } }));
+  return (await settledChecks(db, [workItemId])).has(workItemId);
 }
+
+// ─── LEGACY SHIM (ENG-S1-1, ENG-S1-4): ONE RELEASE ONLY ─────────────────────────────────────────
+// During the S-1 deploy the old web instance can still create runs the phase-1a way: no
+// CheckRunSource rows, the run ids in the check items' `payload.runIds` (and in its `match.watch`
+// item's), skipped and copied sources as bare SourceChecks. These helpers give such a run the rows
+// and MatchLinks the migration's backfill would have given it, so the new worker finishes it
+// normally. REMOVE them (and every "LEGACY" branch in this file) in the phase-2 cleanup migration
+// task, together with `checkSource`'s `runIds` option.
+
+/**
+ * LEGACY: the unfinished runs a check item lists in `payload.runIds`.
+ * @param {object} db
+ * @param {string} workItemId
+ * @returns {Promise<string[]>}
+ */
+async function legacyRunsOfItem(db, workItemId) {
+  const rows = await db.$queryRaw`
+    SELECT DISTINCT r."id" FROM "WorkItem" w CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(w."payload"->'runIds') = 'array' THEN w."payload"->'runIds' ELSE '[]'::jsonb END) AS x("runId")
+    JOIN "CheckRun" r ON r."id" = x."runId" AND r."finishedAt" IS NULL
+    WHERE w."id" = ${workItemId}`;
+  return rows.map((r) => r.id);
+}
+
+/**
+ * LEGACY: give old-format runs their rows and MatchLinks (the migration's backfill, steps 1–3):
+ * DONE rows from the SourceChecks they already have, PENDING rows from the `source.check` items
+ * that list them (only `checkItemId` when given, any status otherwise), and a MatchLink for each
+ * active `match.*` item that lists one of them. Idempotent (`ON CONFLICT DO NOTHING`).
+ * @param {object} db
+ * @param {string[]} runIds unfinished runs
+ * @param {{checkItemId?:string}} [options]
+ * @returns {Promise<void>}
+ */
+async function adoptLegacyRuns(db, runIds, { checkItemId } = {}) {
+  if (runIds.length === 0) return;
+  await db.$executeRaw`
+    INSERT INTO "CheckRunSource" ("runId", "sourceId", "state", "sourceCheckId", "settledAt", "createdAt")
+    SELECT DISTINCT ON (c."runId", c."sourceId") c."runId", c."sourceId", 'DONE'::"RunSourceState", c."id", c."createdAt", (now() AT TIME ZONE 'UTC')
+    FROM "SourceCheck" c WHERE c."runId" = ANY(${runIds}::text[])
+    ORDER BY c."runId", c."sourceId", c."createdAt" DESC
+    ON CONFLICT DO NOTHING`;
+  await db.$executeRaw`
+    INSERT INTO "CheckRunSource" ("runId", "sourceId", "state", "workItemId", "createdAt")
+    SELECT DISTINCT ON (x."runId", s."id") x."runId", s."id", 'PENDING'::"RunSourceState", w."id", (now() AT TIME ZONE 'UTC')
+    FROM "WorkItem" w CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(w."payload"->'runIds') = 'array' THEN w."payload"->'runIds' ELSE '[]'::jsonb END) AS x("runId")
+    JOIN "CompanySource" s ON s."id" = w."payload"->>'sourceId'
+    WHERE w."type" = 'source.check' AND x."runId" = ANY(${runIds}::text[])
+      AND (${checkItemId ?? null}::text IS NULL OR w."id" = ${checkItemId ?? null}::text)
+    ORDER BY x."runId", s."id", w."createdAt" DESC
+    ON CONFLICT DO NOTHING`;
+  await db.$executeRaw`
+    INSERT INTO "MatchLink" ("matchItemId", "runId")
+    SELECT DISTINCT ON (w."id") w."id", x."runId"
+    FROM "WorkItem" w CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(w."payload"->'runIds') = 'array' THEN w."payload"->'runIds' ELSE '[]'::jsonb END) WITH ORDINALITY AS x("runId", n)
+    WHERE w."type" IN ('match.posting', 'match.watch', 'match.rescore') AND w."status" IN ('QUEUED', 'RUNNING')
+      AND w."payload"->'runIds' ?| ${runIds}::text[] AND x."runId" = ANY(${runIds}::text[])
+    ORDER BY w."id", x.n
+    ON CONFLICT DO NOTHING`;
+}
+// ─── end of LEGACY SHIM helpers ───────────────────────────────────────────────────────────────
 
 /**
  * Settle a check (ENG-P2-2): in one transaction holding the item's row lock, mark every PENDING
  * row that points at it DONE and write one SourceCheck per run, with the runs' counters. Idempotent:
- * an item that is already settled is left alone. Then each settled run is finished if it can be.
+ * an item that is already settled keeps its result (a PENDING row that still points at it, which
+ * only the legacy shim or hand-built state can make, gets a copy of that result). Then each
+ * settled run is finished if it can be.
  * Used by the `source.check` handler, its terminal-failure hook and the sweep.
  * @param {{workItemId:string, sourceId?:string, outcome:"OK"|"SUSPICIOUS"|"FAILED", errorCode?:string|null,
  *   httpStatus?:number|null, jobCount?:number|null, complete?:boolean, newCount?:number, closedCount?:number, durationMs?:number|null}} input
  * @returns {Promise<string[]>} the run ids settled now (empty when it was already settled)
  */
 export async function settleCheck({ workItemId, outcome, errorCode = null, httpStatus = null, jobCount = null, complete = true, newCount = 0, closedCount = 0, durationMs = null }) {
-  const result = { outcome, errorCode, httpStatus, jobCount, complete, newCount, closedCount, durationMs };
+  return settleWith(workItemId, { outcome, errorCode, httpStatus, jobCount, complete, newCount, closedCount, durationMs });
+}
+
+/**
+ * For an item that is already settled: give any PENDING row that still points at it a copy of its
+ * result (legacy sealed items joined by the new web, ENG-S1-4). A no-op otherwise.
+ * @param {string} workItemId
+ * @returns {Promise<string[]>} the run ids settled now
+ */
+export async function settleFromPrior(workItemId) {
+  return settleWith(workItemId, null);
+}
+
+/** `result` null: settle only with the item's prior result, if it has one. */
+async function settleWith(workItemId, result) {
   const runIds = await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT 1 FROM "WorkItem" WHERE "id" = ${workItemId} FOR UPDATE`;
-    if (await isCheckSettled(workItemId, { db: tx })) return [];
+    await adoptLegacyRuns(tx, await legacyRunsOfItem(tx, workItemId), { checkItemId: workItemId }); // LEGACY (ENG-S1-1)
+    const prior = (await settledChecks(tx, [workItemId])).get(workItemId);
+    const use = prior ? resultOf(prior) : result;
+    if (!use) return [];
     const rows = await tx.$queryRaw`
       UPDATE "CheckRunSource" SET "state" = 'DONE', "settledAt" = (now() AT TIME ZONE 'UTC')
       WHERE "workItemId" = ${workItemId} AND "state" = 'PENDING'
       RETURNING "runId", "sourceId"`;
     if (rows.length === 0) return [];
-    const checks = await tx.sourceCheck.createManyAndReturn({ data: rows.map((r) => ({ runId: r.runId, sourceId: r.sourceId, workItemId, ...result })), select: { id: true, runId: true, sourceId: true } });
+    const checks = await tx.sourceCheck.createManyAndReturn({ data: rows.map((r) => ({ runId: r.runId, sourceId: r.sourceId, workItemId, ...use })), select: { id: true, runId: true, sourceId: true } });
     await linkSourceChecks(tx, checks);
     const ids = rows.map((r) => r.runId);
-    await tx.checkRun.updateMany({ where: { id: { in: ids } }, data: counterIncrements([result]) });
+    await tx.checkRun.updateMany({ where: { id: { in: ids } }, data: counterIncrements([use]) });
     return ids;
   }, RUN_TX);
   for (const runId of runIds) await finishRunIfDone(runId);
@@ -279,7 +428,8 @@ export async function linkMatchItemsToCheck(tx, { checkItemId, matchItemIds }) {
 export async function markRunsStarted({ workItemId }) {
   await prisma.$executeRaw`
     UPDATE "CheckRun" SET "status" = 'RUNNING', "startedAt" = (now() AT TIME ZONE 'UTC')
-    WHERE "status" = 'QUEUED' AND "id" IN (SELECT "runId" FROM "CheckRunSource" WHERE "workItemId" = ${workItemId})`;
+    WHERE "status" = 'QUEUED' AND ("id" IN (SELECT "runId" FROM "CheckRunSource" WHERE "workItemId" = ${workItemId})
+      OR "id" IN (SELECT x FROM "WorkItem" w CROSS JOIN LATERAL jsonb_array_elements_text(CASE WHEN jsonb_typeof(w."payload"->'runIds') = 'array' THEN w."payload"->'runIds' ELSE '[]'::jsonb END) AS x WHERE w."id" = ${workItemId}))  -- LEGACY (ENG-S1-1)`;
 }
 
 /**
@@ -384,25 +534,15 @@ export async function isRunStalled(run, { now = new Date(), db = prisma } = {}) 
 }
 
 /**
- * Settle one PENDING row whose check item is terminal (or gone). If the item is settled, the row
- * joined after its settlement (only hand-built state can do that): it gets a copy of the item's
- * result. Otherwise the item is settled FAILED for every run it serves.
- * @returns {Promise<number>} rows settled
+ * Settle the PENDING rows of a check item that is terminal (or gone). If the item is settled, a
+ * row that still points at it joined after its settlement (only the legacy shim or hand-built state
+ * can do that): it gets a copy of the item's result. Otherwise the item is settled FAILED for every
+ * run it serves.
+ * @returns {Promise<number>} runs settled
  */
-async function repairRow(runId, { sourceId, workItemId, errorCode }) {
-  const copied = await prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT 1 FROM "WorkItem" WHERE "id" = ${workItemId} FOR UPDATE`;
-    const check = await tx.sourceCheck.findFirst({ where: { workItemId }, orderBy: { createdAt: "asc" } });
-    if (!check) return null;
-    const done = await tx.checkRunSource.updateMany({ where: { runId, sourceId, state: "PENDING" }, data: { state: "DONE", settledAt: new Date() } });
-    if (done.count === 0) return 0;
-    const made = await tx.sourceCheck.create({ data: { runId, sourceId, workItemId, ...resultOf(check) } });
-    await linkSourceChecks(tx, [{ id: made.id, runId, sourceId }]);
-    await tx.checkRun.update({ where: { id: runId }, data: counterIncrements([resultOf(check)]) });
-    return 1;
-  }, RUN_TX);
-  if (copied !== null) return copied;
-  return (await settleCheck({ workItemId, sourceId, outcome: "FAILED", errorCode: sourceCodeFor(errorCode), complete: false })).length;
+async function repairRow({ workItemId, errorCode }) {
+  const failed = { outcome: "FAILED", errorCode: sourceCodeFor(errorCode), httpStatus: null, jobCount: null, complete: false, newCount: 0, closedCount: 0, durationMs: null };
+  return (await settleWith(workItemId, failed)).length;
 }
 
 /**
@@ -428,6 +568,8 @@ export async function sweepUnfinishedRuns({ olderThanMs = RUN_SWEEP_AGE_MS, repa
   let repaired = 0;
   let finished = 0;
   for (const run of runs) {
+    // LEGACY (ENG-S1-1): an old-format run (fewer rows than sources) gets its rows and links first.
+    if ((await prisma.checkRunSource.count({ where: { runId: run.id } })) < run.sourcesTotal) await adoptLegacyRuns(prisma, [run.id]);
     const rows = await prisma.$queryRaw`
       SELECT c."sourceId", c."workItemId", w."status"::text AS status, w."errorCode"
       FROM "CheckRunSource" c LEFT JOIN "WorkItem" w ON w."id" = c."workItemId"
@@ -435,7 +577,7 @@ export async function sweepUnfinishedRuns({ olderThanMs = RUN_SWEEP_AGE_MS, repa
     let active = 0;
     for (const row of rows) {
       if (ACTIVE.includes(row.status)) active += 1;
-      else repaired += await repairRow(run.id, row);
+      else repaired += await repairRow(row);
     }
     if (await finishRunIfDone(run.id)) finished += 1;
     else if (run.createdAt.getTime() < forceBefore && active === 0 && (await pendingMatchItems(prisma, run.id)) === 0) {

@@ -1,0 +1,99 @@
+{
+  "purpose": "Domain collision: the candidate's website is on the SAME registrable domain as MockAcme (mock-careers.test). Domain is never a lookup or dedupe key, so this creates no merge or P2002 (SEC-P2-4).",
+  "gatherBlocks": [
+    {
+      "type": "server_tool_use",
+      "id": "srvtoolu_mock032",
+      "name": "web_search",
+      "input": {
+        "query": "MockCollision"
+      }
+    },
+    {
+      "type": "web_search_tool_result",
+      "tool_use_id": "srvtoolu_mock032",
+      "content": [
+        {
+          "type": "web_search_result",
+          "url": "https://mock-careers.test/collision/about",
+          "title": "Mock Collision",
+          "encrypted_content": "ZW5jcnlwdGVk",
+          "page_age": null
+        },
+        {
+          "type": "web_search_result",
+          "url": "https://boards.greenhouse.io/mockcollision",
+          "title": "Jobs at Mock Collision",
+          "encrypted_content": "ZW5jcnlwdGVk",
+          "page_age": null
+        }
+      ]
+    },
+    {
+      "type": "server_tool_use",
+      "id": "srvtoolu_mock033",
+      "name": "web_fetch",
+      "input": {
+        "url": "https://mock-careers.test/collision/about"
+      }
+    },
+    {
+      "type": "web_fetch_tool_result",
+      "tool_use_id": "srvtoolu_mock033",
+      "content": {
+        "type": "web_fetch_result",
+        "url": "https://mock-careers.test/collision/about",
+        "retrieved_at": "2026-12-03T12:00:00Z",
+        "content": {
+          "type": "document",
+          "title": "Mock Collision",
+          "citations": null,
+          "source": {
+            "type": "text",
+            "media_type": "text/plain",
+            "data": "Mock Collision LLC is a privately held design agency in Austin, Texas. Our jobs: https://boards.greenhouse.io/mockcollision"
+          }
+        }
+      }
+    },
+    {
+      "type": "text",
+      "text": "Found."
+    }
+  ],
+  "extractJson": {
+    "company.search": {
+      "candidates": [
+        {
+          "name": "Mock Collision",
+          "website": "https://mock-careers.test/collision/",
+          "hqCity": null,
+          "hqState": null,
+          "sectorGuess": "PRIVATE",
+          "hiringPageUrls": [
+            "https://boards.greenhouse.io/mockcollision"
+          ],
+          "usajobsAgencyCode": null,
+          "whyThisOne": "Mock Collision matches the name you typed.",
+          "sourceUrls": [
+            "https://mock-careers.test/collision/about"
+          ]
+        }
+      ]
+    },
+    "company.facts": {
+      "facts": [
+        {
+          "field": "website",
+          "value": "https://mock-careers.test/collision/",
+          "evidence": "Mock Collision LLC is a privately held design agency in Austin, Texas.",
+          "sourceUrl": "https://mock-careers.test/collision/about",
+          "confidence": "high"
+        }
+      ]
+    },
+    "source.relink": {
+      "candidates": []
+    }
+  }
+}

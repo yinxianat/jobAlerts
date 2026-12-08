@@ -10,8 +10,9 @@ import { enqueue } from "../jobs/queue.js";
 import { FeatureError } from "../catalog/error-codes.js";
 import { PRIORITY, WORK_TYPES } from "../catalog/index.js";
 import { MAX_WATCHED_COMPANIES } from "../limits.js";
-import { assertSourceRoom, findOrCreateSource, flagFor, latestChecks, loadProbeForUser, startManualRun, syncSourceActivity } from "../sources/watch.js";
+import { assertGenericRoom, assertSourceRoom, findOrCreateSource, flagFor, latestChecks, loadProbeForUser, startManualRun, syncSourceActivity } from "../sources/watch.js";
 import { RUN_TX } from "../timeouts.js";
+import { enqueueFirstFacts } from "./research/facts.js";
 
 const STATUS_RANK = { OK: 0, PENDING: 1, INACTIVE: 1, NEEDS_ATTENTION: 3, BLOCKED: 3, NEEDS_BROWSER: 3, OUTDATED: 4, PLATFORM_CHANGED: 4, BROKEN: 5 };
 const PAGE_SIZE = 50;
@@ -42,6 +43,12 @@ export async function addCompany(user, { probeWorkItemId, companyName = null, la
       if (err?.code !== "P2002") throw err;
       found = { source: await db.companySource.findFirst({ where: { OR: [{ platform: probe.platform, platformKey: probe.platformKey }, { url: probe.canonicalUrl }] } }), created: false };
     }
+    if (found.created) {
+      // Without a companyId, a new source means findOrCreateSource just created its company: record
+      // the platform it was founded from (SEC-P2-3: the federal rule keys on it). Set once, here,
+      // and never changed afterwards (the `null` guard; nothing else writes it).
+      await db.company.updateMany({ where: { id: found.source.companyId, foundingPlatform: null }, data: { foundingPlatform: found.source.platform } });
+    }
     const { source } = found;
     const existingWatch = await db.watchedCompany.findUnique({ where: { userId_companyId: { userId: user.id, companyId: source.companyId } } });
     const sourceWatch = await db.sourceWatch.findUnique({ where: { userId_sourceId: { userId: user.id, sourceId: source.id } } });
@@ -52,6 +59,7 @@ export async function addCompany(user, { probeWorkItemId, companyName = null, la
       throw new FeatureError(409, "watch_limit");
     }
     if (existingWatch) await assertSourceRoom(db, { userId: user.id, companyId: source.companyId });
+    await assertGenericRoom(db, { userId: user.id, source }); // R6: also a re-add of a hidden page
     const company = await db.company.findUnique({ where: { id: source.companyId } });
     const typed = companyName && companyName !== company.name ? companyName : null;
     const watch = existingWatch ?? (await db.watchedCompany.create({ data: { userId: user.id, companyId: company.id, displayName: typed } }));
@@ -64,6 +72,7 @@ export async function addCompany(user, { probeWorkItemId, companyName = null, la
   }, RUN_TX);
   await syncSourceActivity(result.source.id);
   const { checkRunId, matchWorkItemId } = await startManualRun({ userId: user.id, sourceIds: [result.source.id], companyId: result.company.id, matchWatch: true });
+  await enqueueFirstFacts({ companyId: result.company.id, userId: user.id }).catch(() => null); // F2 first facts (Backend-Research); a no-op unless the company has no facts yet
   const source = await prisma.companySource.findUnique({ where: { id: result.source.id } });
   return {
     company: publicCompany(result.company, result.watch),
@@ -98,6 +107,7 @@ export async function addCompanySource(user, companyId, { probeWorkItemId, label
     const existing = await db.sourceWatch.findUnique({ where: { userId_sourceId: { userId: user.id, sourceId: found.source.id } } });
     if (existing && !existing.hidden) throw new FeatureError(409, "already_watching", "You're already watching this hiring page.", { companyId });
     await assertSourceRoom(db, { userId: user.id, companyId });
+    await assertGenericRoom(db, { userId: user.id, source: found.source }); // R6
     await db.sourceWatch.upsert({
       where: { userId_sourceId: { userId: user.id, sourceId: found.source.id } },
       create: { userId: user.id, sourceId: found.source.id, label },

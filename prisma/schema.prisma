@@ -188,6 +188,7 @@ model User {
   sourceWatches  SourceWatch[]
   matches        JobMatch[]
   flagDismissals FlagDismissal[]
+  stories        Story[]
 }
 
 model Session {
@@ -493,10 +494,10 @@ model JobMatch {
   notes         String?
   hidden        Boolean          @default(false) // below threshold or hard-filtered
   hiddenByUser  Boolean          @default(false) // "Hide these for me" (Brief v1 change 5)
-  ruleScore     Int? // F6 (V1-25): the rule score; `score` = aiFit only while aiProfileHash = profileHash
+  ruleScore     Int? // F6 (V1-25): the rule score. `score` = aiFit only while aiProfileHash matches
   aiFit         Int?
   aiReasons     Json?
-  aiProfileHash String?
+  aiProfileHash String? // sha256 of the exact profile + posting objects the AI judged (not the rules profileHash)
   createdAt     DateTime         @default(now())
   user          User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   posting       JobPosting       @relation(fields: [postingId], references: [id], onDelete: Cascade)
@@ -606,4 +607,43 @@ model AiMatchCache {
 
   @@id([postingContentHash, profileHash, model, promptVersion])
   @@index([createdAt])
+}
+
+// Story Bank v1 (TEAM-BRIEF "STORY BANK v1 BRIEF" SB-2, owner request 2026-12-08). Private per user; never sent
+// to AI in v1; `originalText` is the user's own words and AI must never modify it (plan §16.5).
+enum StoryStatus {
+  DRAFT
+  READY
+}
+
+// Shared with phase 4 practice questions, which add CASE, SYSTEM_DESIGN, CODING (an additive enum change).
+enum QuestionKind {
+  BEHAVIORAL
+  TECHNICAL
+}
+
+model Story {
+  id            String         @id @default(cuid())
+  userId        String
+  title         String
+  originalText  String
+  situation     String?
+  task          String?
+  action        String?
+  result        String?
+  impact        String?
+  happenedOn    String? // "YYYY-MM"
+  workplace     String?
+  roleAtTime    String?
+  tags          String[]
+  questionKinds QuestionKind[] @default([BEHAVIORAL])
+  skills        String[]
+  status        StoryStatus    @default(DRAFT)
+  pinned        Boolean        @default(false)
+  promptKey     String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, updatedAt])
 }

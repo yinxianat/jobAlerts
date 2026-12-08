@@ -296,7 +296,19 @@ describe("source actions", () => {
     expect(r.status).toBe(200);
     const fresh = await prisma.companySource.findUnique({ where: { id: r.body.source.id } });
     expect(fresh.companyId).toBe(company.id);
-    expect(await prisma.companySource.findUnique({ where: { id: source.id } })).toMatchObject({ replacedById: fresh.id, status: "INACTIVE" });
+    // SEC-P2-17 / V1-19: a non-admin's replace records the successor on their own watch only.
+    expect(await prisma.companySource.findUnique({ where: { id: source.id } })).toMatchObject({ replacedById: null, status: "INACTIVE" });
+    expect(await prisma.sourceWatch.findUnique({ where: { userId_sourceId: { userId: u.id, sourceId: source.id } } })).toMatchObject({ hidden: true, replacedBySourceId: fresh.id });
+  });
+
+  it("replace by an admin also records the shared successor (SEC-P2-17)", async () => {
+    const admin = await makeUser({ role: "ADMIN" });
+    const { source } = await makeSource();
+    await watch(admin, source);
+    const p = await probeItem(admin, { ...okProbe("acme-adm"), platform: "LEVER", canonicalUrl: "https://jobs.lever.co/acme-adm" });
+    const r = await call(replaceRoute.POST, "POST", "/x", { user: admin, body: { probeWorkItemId: p.id }, params: { id: source.id } });
+    expect(r.status).toBe(200);
+    expect(await prisma.companySource.findUnique({ where: { id: source.id } })).toMatchObject({ replacedById: r.body.source.id });
   });
 });
 

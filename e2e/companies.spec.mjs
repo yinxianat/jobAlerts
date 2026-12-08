@@ -29,7 +29,7 @@ test.describe("Companies @ui", () => {
     await expect(page.getByText(/Software Engineer 1/).first()).toBeVisible();
     await page.getByRole("button", { name: "Add Acme QA Corp" }).click();
     await expect(page).toHaveURL(/\/companies\/(?!new)[^/]+$/);
-    await expect(page.getByRole("heading", { name: "Acme QA Corp" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Acme QA Corp", exact: true })).toBeVisible();
     await expect.poll(async () => (await user.api.get("/api/jobs?tab=new")).json.counts.new, { timeout: 30_000 }).toBe(3);
     await page.goto("/companies");
     await expect(page.getByText("Acme QA Corp")).toBeVisible();

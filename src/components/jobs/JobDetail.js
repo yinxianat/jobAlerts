@@ -18,7 +18,7 @@ import { TextArea } from "@/components/ui/Field.js";
 import { Badge, ErrorState, Skeleton } from "@/components/ui/Misc.js";
 import { useToast } from "@/components/ui/Toast.js";
 import Icon from "@/components/ui/icons.js";
-import { JobStatusChip, ClosedBadge, ProvenanceChip, reasonProvenance, reasonText } from "@/components/Chips.js";
+import { JobStatusChip, ClosedBadge, ProvenanceChip, AiJudgment, reasonProvenance, reasonText } from "@/components/Chips.js";
 import StatusControl from "./StatusControl.js";
 
 const seenSent = new Set();
@@ -186,7 +186,7 @@ export default function JobDetail({ id }) {
         ) : null}
       </section>
 
-      {reasons.length ? (
+      {reasons.length || job.method === "AI" ? (
         <section className="mt-6">
           <h2 className="mb-2 text-[20px] font-semibold">Why it matches</h2>
           <ul className="space-y-2">
@@ -196,11 +196,16 @@ export default function JobDetail({ id }) {
               return (
                 <li key={i} className="flex flex-wrap items-center gap-2">
                   <span className="break-anywhere">{text}</span>
-                  <ProvenanceChip kind={reasonProvenance(job, r)} />
+                  <ProvenanceChip kind={reasonProvenance(r)} />
                 </li>
               );
             })}
           </ul>
+          {job.method === "AI" ? (
+            <div className="mt-3">
+              <AiJudgment match={job} />
+            </div>
+          ) : null}
         </section>
       ) : null}
 

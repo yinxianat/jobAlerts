@@ -15,6 +15,7 @@ import CheckRuns from "./tabs/CheckRuns.js";
 import Sources from "./tabs/Sources.js";
 import Work from "./tabs/Work.js";
 import AiCalls from "./tabs/AiCalls.js";
+import FactsProposals from "./tabs/FactsProposals.js";
 import Errors from "./tabs/Errors.js";
 import Users from "./tabs/Users.js";
 import Infrastructure from "./tabs/Infrastructure.js";
@@ -25,12 +26,13 @@ export const ADMIN_TABS = [
   { id: "sources", label: "Sources" },
   { id: "work", label: "Work queue" },
   { id: "ai", label: "AI & cost" },
+  { id: "facts", label: "Facts" },
   { id: "errors", label: "Errors" },
   { id: "users", label: "Users" },
   { id: "infrastructure", label: "Infrastructure" },
 ];
 
-const PANELS = { overview: Overview, "check-runs": CheckRuns, sources: Sources, work: Work, ai: AiCalls, errors: Errors, users: Users, infrastructure: Infrastructure };
+const PANELS = { overview: Overview, "check-runs": CheckRuns, sources: Sources, work: Work, ai: AiCalls, facts: FactsProposals, errors: Errors, users: Users, infrastructure: Infrastructure };
 
 const PARAM_KEYS = ["run", "source", "q"];
 

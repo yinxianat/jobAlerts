@@ -12,6 +12,7 @@
  * - SIGTERM: stop claiming, abort handler signals, wait up to 15 s, re-queue what's left.
  * - After an item's DONE write commits, its type's done hook runs (`onDone`, from `complete()`;
  *   S-1): the check runs it belongs to are re-evaluated. A FAILED item runs its terminal hook.
+ *   `runWorker` refuses to start unless the done hooks are registered (ENG-S1-6).
  */
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -22,9 +23,9 @@ import { logger } from "../logger.js";
 import { redact } from "../redact.js";
 import { HANDLERS, TERMINAL_FAILURE_HOOKS } from "./handlers/index.js";
 import {
-  workTimeoutMs, CANCEL_POLL_MS, WORKER_POLL_MS, WORKER_HEARTBEAT_MS, WORKER_SHUTDOWN_WAIT_MS, MIGRATION_POLL_MS, SCHEDULER_TICK_MS,
+  CANCEL_POLL_MS, WORKER_POLL_MS, WORKER_HEARTBEAT_MS, WORKER_SHUTDOWN_WAIT_MS, MIGRATION_POLL_MS, SCHEDULER_TICK_MS,
 } from "../timeouts.js";
-import { WAITING_VERSION, claimNext, complete, fail, isCancelled, setProgress, recoverStaleLocks, requeueWorkerItems, WorkError } from "./queue.js";
+import { WAITING_VERSION, assertDoneHooks, claimNext, itemTimeoutMs, complete, fail, isCancelled, setProgress, recoverStaleLocks, requeueWorkerItems, WorkError } from "./queue.js";
 import { createScheduler } from "./scheduler.js";
 
 export { WAITING_VERSION };
@@ -111,7 +112,7 @@ async function runHandler(item, { workerId, handlers, shutdownSignal }) {
   if (typeof handler !== "function") {
     return failWith(item, { code: "no_handler", message: "This kind of task can't run yet. Tell the administrator.", retryable: true }, workerId);
   }
-  const timeoutMs = workTimeoutMs(item.type);
+  const timeoutMs = itemTimeoutMs(item); // the type's timeout; 120 s for a generic-page check (R8)
   const deadlineAt = new Date(item.lockedAt ?? Date.now()).getTime() + timeoutMs;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new WorkError("work_timeout", "This took too long, so we stopped it. Try again.", { retryable: true })), Math.max(1, deadlineAt - Date.now()));
@@ -155,6 +156,8 @@ async function runHandler(item, { workerId, handlers, shutdownSignal }) {
  * @returns {Promise<{requeued:number}>}
  */
 export async function runWorker({ workerId, version, concurrency = workerConcurrency(), signal, handlers, scheduler = createScheduler() }) {
+  // ENG-S1-6: without the done hooks, check runs would finish only through the sweep. Fail loudly.
+  assertDoneHooks();
   while (!signal.aborted) {
     const pending = await pendingMigrations().catch(() => ["unknown"]);
     if (pending.length === 0) break;

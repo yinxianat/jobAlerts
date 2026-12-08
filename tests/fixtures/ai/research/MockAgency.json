@@ -1,0 +1,55 @@
+{
+  "purpose": "Wrong agency code: the candidate proposes ZZ99, which is not in the USAJOBS codelist, so it is rejected.",
+  "gatherBlocks": [
+    {
+      "type": "server_tool_use",
+      "id": "srvtoolu_mock031",
+      "name": "web_search",
+      "input": {
+        "query": "MockAgency federal"
+      }
+    },
+    {
+      "type": "web_search_tool_result",
+      "tool_use_id": "srvtoolu_mock031",
+      "content": [
+        {
+          "type": "web_search_result",
+          "url": "https://www.usajobs.gov/search/results/?a=ZZ99",
+          "title": "Mock Agency jobs - USAJOBS",
+          "encrypted_content": "ZW5jcnlwdGVk",
+          "page_age": null
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "text": "Mock Agency hires through USAJOBS."
+    }
+  ],
+  "extractJson": {
+    "company.search": {
+      "candidates": [
+        {
+          "name": "Mock Agency",
+          "website": null,
+          "hqCity": null,
+          "hqState": null,
+          "sectorGuess": "GOVERNMENT_FEDERAL",
+          "hiringPageUrls": [],
+          "usajobsAgencyCode": "ZZ99",
+          "whyThisOne": "Mock Agency matches the name you typed.",
+          "sourceUrls": [
+            "https://www.usajobs.gov/search/results/?a=ZZ99"
+          ]
+        }
+      ]
+    },
+    "company.facts": {
+      "facts": []
+    },
+    "source.relink": {
+      "candidates": []
+    }
+  }
+}

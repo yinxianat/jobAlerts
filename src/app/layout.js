@@ -1,4 +1,5 @@
 import "./globals.css";
+import { headers } from "next/headers";
 import { ToastProvider } from "@/components/ui/Toast.js";
 
 export const metadata = {
@@ -19,10 +20,17 @@ export const viewport = {
   ],
 };
 
-/** Root layout. Owner: Frontend. Live regions for announcements (UX §17). */
-export default function RootLayout({ children }) {
+/**
+ * Root layout. Owner: Frontend. Live regions for announcements (UX §17).
+ * V1-27: src/proxy.js sets a per-request CSP nonce. Reading `x-nonce` here makes every page
+ * dynamically rendered, so each response carries its own nonce; Next adds it to its own
+ * scripts from the request's CSP header. We render no inline scripts of our own; anything
+ * added later must take `nonce={nonce}`.
+ */
+export default async function RootLayout({ children }) {
+  const nonce = (await headers()).get("x-nonce") || undefined;
   return (
-    <html lang="en">
+    <html lang="en" data-csp={nonce ? "nonce" : undefined}>
       <body>
         <a href="#main" className="skip-link">
           Skip to content

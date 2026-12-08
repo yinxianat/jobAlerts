@@ -13,11 +13,14 @@ import { api } from "#lib/client/api.js";
 import { sourceErrorMessage, describeError } from "#lib/client/errors.js";
 import { FLAG_ACTIONS, flagActions } from "#lib/client/status.js";
 import { formatCheckedAt } from "#lib/client/format.js";
+import { relinkOffered } from "#lib/client/research.js";
 import { useNow } from "#lib/client/hooks.js";
 import Button from "@/components/ui/Button.js";
 import Icon from "@/components/ui/icons.js";
 import ErrorAlert from "@/components/ui/ErrorAlert.js";
 import { useToast } from "@/components/ui/Toast.js";
+
+const ACTION_META = { ...FLAG_ACTIONS, find_fresh_link: { label: "Find fresh link" } };
 
 /**
  * @param {object} props
@@ -26,9 +29,10 @@ import { useToast } from "@/components/ui/Toast.js";
  * @param {(sourceId:string) => void} [props.onHide] remove the card from the list
  * @param {() => void} [props.onChanged] reload the parent's data
  * @param {(flag:any) => void} [props.onReplace] Edit link handler (default: open the company page)
+ * @param {(flag:any) => void} [props.onRelink] Find fresh link handler (default: open the company page with ?relink=)
  * @param {boolean} [props.showCompany]
  */
-export default function FlagCard({ flag, isAdmin = false, onHide, onChanged, onReplace, showCompany = true }) {
+export default function FlagCard({ flag, isAdmin = false, onHide, onChanged, onReplace, onRelink, showCompany = true }) {
   const router = useRouter();
   const { toast } = useToast();
   const now = useNow();
@@ -42,6 +46,11 @@ export default function FlagCard({ flag, isAdmin = false, onHide, onChanged, onR
 
   async function run(action) {
     setError(null);
+    if (action === "find_fresh_link") {
+      if (onRelink) onRelink(flag);
+      else router.push(`/companies/${encodeURIComponent(flag.companyId)}?relink=${id}`);
+      return;
+    }
     if (action === "replace_url") {
       if (onReplace) onReplace(flag);
       else router.push(`/companies/${encodeURIComponent(flag.companyId)}?replace=${id}`);
@@ -96,7 +105,8 @@ export default function FlagCard({ flag, isAdmin = false, onHide, onChanged, onR
     }
   }
 
-  const actions = flagActions(flag.actions);
+  // V1-19: "Find fresh link" leads on broken/outdated/moved/needs-browser pages only (UX §4.2).
+  const actions = relinkOffered(flag) ? ["find_fresh_link", ...flagActions(flag.actions)] : flagActions(flag.actions);
   const muted = flag.severity === "muted";
   const checked = flag.checkedAt ? formatCheckedAt(flag.checkedAt, now, { todayWord: true }) : "";
   if (muted) {
@@ -110,7 +120,7 @@ export default function FlagCard({ flag, isAdmin = false, onHide, onChanged, onR
         </p>
         <div className="mt-2 flex flex-wrap gap-2">
           {actions.map((a) => {
-            const meta = FLAG_ACTIONS[a];
+            const meta = ACTION_META[a];
             const label = isAdmin && meta.admin ? meta.admin : meta.label;
             return (
               <Button key={a} variant="text" loading={busy === a} disabled={Boolean(busy) && busy !== a} onClick={() => run(a)}>
@@ -142,7 +152,7 @@ export default function FlagCard({ flag, isAdmin = false, onHide, onChanged, onR
       <p className="mt-1 pl-7 break-anywhere">{message}</p>
       <div className="mt-3 flex flex-wrap gap-2 pl-7">
         {actions.map((a) => {
-          const meta = FLAG_ACTIONS[a];
+          const meta = ACTION_META[a];
           const label = isAdmin && meta.admin ? meta.admin : meta.label;
           return (
             <Button key={a} variant={a === actions[0] ? "secondary" : "text"} loading={busy === a} disabled={Boolean(busy) && busy !== a} onClick={() => run(a)}>

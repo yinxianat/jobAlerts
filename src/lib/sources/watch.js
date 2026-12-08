@@ -16,6 +16,8 @@ import { closeForInactiveSource } from "./diff.js";
 import { SOURCE_ERRORS, sourceErrorActions, sourceErrorMessage } from "./errors.js";
 import { RUN_TX } from "../timeouts.js";
 import { MAX_SOURCES_PER_COMPANY } from "../limits.js";
+import { assertGenericWatchRoom } from "./adapters/generic.js";
+import { userBudgetCents } from "../ai/budget.js";
 
 /** Check now: 1 per 10 min per user (plan §20.1). Retry: 1 per source per 15 min per user (SEC-1). */
 export const CHECK_NOW_WINDOW_MS = 10 * 60 * 1000;
@@ -263,6 +265,27 @@ export async function assertSourceRoom(db, { userId, companyId, exceptSourceId =
 }
 
 /**
+ * The $0-account limit on general careers pages (SEC-P2-5 (6), sources review R6): when `source` is
+ * a GENERIC_HTML page, call the adapter's `assertGenericWatchRoom` with the user's AI budget. Call it
+ * inside the transaction that makes the watch visible, next to `assertSourceRoom`.
+ * @param {object} db transaction client
+ * @param {{userId:string, source:{platform:string}, exceptSourceId?:string|null}} input
+ * @returns {Promise<void>}
+ * @throws {FeatureError} 409 generic_page_limit
+ */
+export async function assertGenericRoom(db, { userId, source, exceptSourceId = null }) {
+  if (source?.platform !== "GENERIC_HTML") return;
+  const user = await db.user.findUnique({ where: { id: userId }, select: { role: true, aiDailyBudgetCents: true } });
+  try {
+    await assertGenericWatchRoom(db, { userId, budgetCents: userBudgetCents(user), exceptSourceId });
+  } catch (err) {
+    // The adapter reports the limit as source_limit {limit:"generic_html"}; the API code is generic_page_limit.
+    if (err?.code === "source_limit" && err.extra?.limit === "generic_html") throw new FeatureError(409, "generic_page_limit");
+    throw err;
+  }
+}
+
+/**
  * Lowercase, punctuation and legal suffixes stripped ("Acme, Inc." → "acme").
  * @param {string} name
  * @returns {string}
@@ -293,13 +316,15 @@ export async function replaceSource(user, sourceId, probeWorkItemId) {
     if (found.source.id === old.id) throw new FeatureError(409, "invalid_input", "That's the same hiring page. Paste the new link.", { field: "probeWorkItemId" });
     if (found.source.companyId !== old.companyId) throw new FeatureError(409, "source_belongs_to_other_company", undefined, { companyId: found.source.companyId });
     await assertSourceRoom(db, { userId: user.id, companyId: old.companyId, exceptSourceId: sourceId });
+    await assertGenericRoom(db, { userId: user.id, source: found.source, exceptSourceId: sourceId }); // R6: the replaced page is hidden
     await db.sourceWatch.upsert({
       where: { userId_sourceId: { userId: user.id, sourceId: found.source.id } },
       create: { userId: user.id, sourceId: found.source.id },
       update: { hidden: false, paused: false },
     });
-    await db.sourceWatch.update({ where: { userId_sourceId: { userId: user.id, sourceId } }, data: { hidden: true } });
-    if (!old.replacedById) await db.companySource.update({ where: { id: sourceId }, data: { replacedById: found.source.id } });
+    await db.sourceWatch.update({ where: { userId_sourceId: { userId: user.id, sourceId } }, data: { hidden: true, replacedBySourceId: found.source.id } });
+    // Per-user successor (SEC-P2-17, V1-19): only an admin writes the shared replacedById.
+    if (user.role === "ADMIN" && !old.replacedById) await db.companySource.update({ where: { id: sourceId }, data: { replacedById: found.source.id } });
     return found;
   }, RUN_TX);
   await syncSourceActivity(sourceId);

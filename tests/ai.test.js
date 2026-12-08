@@ -95,8 +95,11 @@ describe("runText", () => {
     expect(out.json).toEqual({ a: 1 });
     expect(calls).toHaveLength(2);
     expect(calls[1].params.messages.at(-1).role).toBe("assistant");
-    client._setSdkClient(fakeSdk([reply("not json")]).sdk);
+    // Phase 2: one repair call before invalid_output (P2-2).
+    const bad = fakeSdk([reply("not json"), reply("still not json")]);
+    client._setSdkClient(bad.sdk);
     await expect(client.runText({ feature: "t", userId: null, system: "s", messages: [], maxTokens: 10, effort: "low", outputSchema: { type: "object" } })).rejects.toMatchObject({ kind: "INVALID_OUTPUT" });
+    expect(bad.calls).toHaveLength(2);
   });
 
   it("SDK errors become INFRASTRUCTURE", async () => {

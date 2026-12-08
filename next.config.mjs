@@ -1,4 +1,9 @@
-/** Adapted from AhaReading next.config.mjs on 2026-11-27 (no service worker; CSP img-src kept to 'self' data: blob:). */
+/**
+ * Adapted from AhaReading next.config.mjs on 2026-11-27 (no service worker).
+ * The page Content-Security-Policy is per request, with a nonce, in src/proxy.js (V1-27).
+ * Here: the other security headers for every path, and a locked-down static CSP for
+ * /api/* (JSON only; no scripts, styles or frames).
+ */
 /** @type {import('next').NextConfig} */
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -10,21 +15,6 @@ const securityHeaders = [
   ...(process.env.NODE_ENV === "production"
     ? [{ key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" }]
     : []),
-  {
-    key: "Content-Security-Policy",
-    value: [
-      "default-src 'self'",
-      // Next.js inlines bootstrap scripts; dev mode additionally needs eval.
-      `script-src 'self' 'unsafe-inline'${process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : ""}`,
-      "style-src 'self' 'unsafe-inline'",
-      "img-src 'self' data: blob:",
-      "connect-src 'self'",
-      "font-src 'self' data:",
-                  "frame-ancestors 'none'",
-      "base-uri 'self'",
-      "form-action 'self'",
-    ].join("; "),
-  },
 ];
 
 const nextConfig = {
@@ -41,7 +31,10 @@ const nextConfig = {
     },
   },
   async headers() {
-    return [{ source: "/(.*)", headers: securityHeaders }];
+    return [
+      { source: "/(.*)", headers: securityHeaders },
+      { source: "/api/:path*", headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'" }] },
+    ];
   },
 };
 
