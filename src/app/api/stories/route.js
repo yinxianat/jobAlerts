@@ -26,14 +26,15 @@ export const GET = storyRoute(async (request, { user }) => {
   );
 });
 
-/** POST /api/stories {originalText, title?, tags?, questionKinds?, promptKey?} → 201 {story} (quick capture). */
+/** POST /api/stories {originalText, title?, tags?, questionKinds?, promptKey?, questionText?} → 201 {story} (quick capture). */
 export const POST = storyRoute(
   async (request, { user }) => {
     const body = await parseJsonBody(request);
     if (!body.ok) return badRequest("Send the story as a JSON object.");
     const v = validateStoryCreate(body.data);
     if (!v.ok) return badRequest(v.message, v.field);
-    return privateJson(await createStory(user.id, v.data), 201);
+    const { story } = await createStory(user, v.data);
+    return privateJson({ story }, 201);
   },
   { write: true }
 );

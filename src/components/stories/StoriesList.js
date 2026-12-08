@@ -5,6 +5,7 @@
  * the story cards. Filters live in the URL so a refresh keeps them. Every load, pin and
  * export error shows copy plus a recovery action.
  */
+import StoriesTabs from "@/components/stories/StoriesTabs.js";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { api, ApiError } from "#lib/client/api.js";
@@ -157,6 +158,7 @@ export default function StoriesList({ initial }) {
   return (
     <div className="max-w-[860px]">
       <PageHeader title="Your work stories" subtitle="Write down moments while you remember them. Shape them for interviews later." />
+      <StoriesTabs active="/stories" />
       <QuickCapture ref={captureRef} prompt={prompt} onPromptChange={setPrompt} onSaved={() => refresh()} />
 
       {hasStories || filtered ? (

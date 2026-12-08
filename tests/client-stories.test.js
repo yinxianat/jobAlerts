@@ -125,7 +125,7 @@ describe("editor validation helpers (shared with the API)", () => {
   it("create: only the text is required", () => {
     expect(validateStoryCreate({ originalText: "Hello there" })).toEqual({
       ok: true,
-      data: { originalText: "Hello there", title: "Hello there", tags: [], questionKinds: ["BEHAVIORAL"], promptKey: null },
+      data: { originalText: "Hello there", title: "Hello there", tags: [], questionKinds: ["BEHAVIORAL"], promptKey: null, questionText: null },
     });
     expect(validateStoryCreate({ originalText: " " })).toMatchObject({ ok: false, field: "originalText" });
     expect(validateStoryCreate(null)).toMatchObject({ ok: false, field: "originalText" });

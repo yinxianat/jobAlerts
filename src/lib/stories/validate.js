@@ -19,6 +19,7 @@ export const STORY_LIMITS = Object.freeze({
   skillChars: 40,
   excerpt: 160,
   search: 100,
+  question: 300, // DQ-3: questionText from the Daily Questions feed
   perUser: 300,
 });
 
@@ -57,7 +58,8 @@ export function cleanText(value) {
  * @param {string} text the user's story text
  * @returns {string} never empty, at most STORY_LIMITS.title characters
  */
-export function deriveTitle(text) {
+export function deriveTitle(text, questionText = null) {
+  if (!cleanText(text ?? "").trim() && questionText) return deriveTitle(questionText);
   const firstLine = cleanText(text ?? "").replace(/\u0000/g, "").split("\n").map((l) => l.trim()).find(Boolean) ?? "";
   const line = firstLine.replace(/\s+/g, " ");
   if (!line) return UNTITLED;
@@ -119,7 +121,12 @@ function optionalText(value, field, max, label) {
   return { value: clean || null };
 }
 
-function checkOriginalText(value) {
+/** DQ-3: message when a question story's answer is needed (polish, or a story without a question). */
+export const ANSWER_FIRST = "Write your answer first.";
+
+// `allowEmpty` (DQ-3): an empty text is accepted (as "") only for a story that has a question.
+function checkOriginalText(value, { allowEmpty = false } = {}) {
+  if (allowEmpty && (value === "" || value === null || (typeof value === "string" && !cleanText(value).trim()))) return { value: "" };
   if (typeof value !== "string" || !cleanText(value).trim()) return fail("originalText", "Write a few words about what happened.");
   if (value.includes("\u0000")) return fail("originalText", NUL_MESSAGE);
   const clean = cleanText(value).trim();
@@ -172,12 +179,15 @@ function checkPromptKey(value) {
  * Validate a quick capture (POST /api/stories). Only `originalText` is required. Defaults: an
  * empty title is derived from the text; a prompt adds its tag; question kinds follow the
  * prompt, else the tags' groups, else BEHAVIORAL.
- * @param {object} body `{originalText, title?, tags?, questionKinds?, promptKey?}`; other keys are ignored
- * @returns {{ok:true, data:{originalText:string, title:string, tags:string[], questionKinds:string[], promptKey:string|null}}|{ok:false, field:string, message:string}}
+ * DQ-3: with `questionText` (≤ 300), `originalText` may be empty and the title comes from the question.
+ * @param {object} body `{originalText, title?, tags?, questionKinds?, promptKey?, questionText?}`; other keys are ignored
+ * @returns {{ok:true, data:{originalText:string, title:string, tags:string[], questionKinds:string[], promptKey:string|null, questionText:string|null}}|{ok:false, field:string, message:string}}
  */
 export function validateStoryCreate(body) {
   const b = body && typeof body === "object" ? body : {};
-  const text = checkOriginalText(b.originalText);
+  const question = optionalText(b.questionText ?? null, "questionText", STORY_LIMITS.question, "The question");
+  if (question.ok === false) return question;
+  const text = checkOriginalText(b.originalText ?? (question.value ? "" : undefined), { allowEmpty: Boolean(question.value) });
   if (text.ok === false) return text;
   const title = optionalText(b.title ?? null, "title", STORY_LIMITS.title, "The title");
   if (title.ok === false) return title;
@@ -194,7 +204,7 @@ export function validateStoryCreate(body) {
   if (kinds.ok === false) return kinds;
   return {
     ok: true,
-    data: { originalText: text.value, title: title.value ?? deriveTitle(text.value), tags: tags.value, questionKinds: kinds.value, promptKey: promptKey.value },
+    data: { originalText: text.value, title: title.value ?? deriveTitle(text.value, question.value), tags: tags.value, questionKinds: kinds.value, promptKey: promptKey.value, questionText: question.value },
   };
 }
 
@@ -203,15 +213,16 @@ export function validateStoryCreate(body) {
  * title comes back as `title: null`, which the service replaces with one derived from the text.
  * @param {object} body any SB-2 user field: title, originalText, situation, task, action, result,
  *   impact, happenedOn, workplace, roleAtTime, tags, questionKinds, skills, status, pinned, promptKey
- * @param {{now?:Date}} [options] `now` is a test seam for the "not in the future" check
+ * @param {{now?:Date, allowEmptyText?:boolean}} [options] `now` is a test seam for the "not in the future"
+ *   check. `allowEmptyText` (DQ-3) lets `originalText` be "" (the service then requires a question).
  * @returns {{ok:true, changes:object}|{ok:false, field:string, message:string}}
  */
-export function validateStoryPatch(body, { now = new Date() } = {}) {
+export function validateStoryPatch(body, { now = new Date(), allowEmptyText = false } = {}) {
   const b = body && typeof body === "object" ? body : {};
   const changes = {};
   const has = (k) => b[k] !== undefined;
   if (has("originalText")) {
-    const r = checkOriginalText(b.originalText);
+    const r = checkOriginalText(b.originalText, { allowEmpty: allowEmptyText });
     if (r.ok === false) return r;
     changes.originalText = r.value;
   }

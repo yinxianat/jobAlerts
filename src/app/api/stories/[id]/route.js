@@ -11,7 +11,7 @@ export const PATCH = storyRoute(
   async (request, { user, params }) => {
     const body = await parseJsonBody(request);
     if (!body.ok) return badRequest("Send the changes as a JSON object.");
-    const v = validateStoryPatch(body.data);
+    const v = validateStoryPatch(body.data, { allowEmptyText: true }); // the service requires a question for ""
     if (!v.ok) return badRequest(v.message, v.field);
     return privateJson(await updateStory(user.id, params.id, v.changes));
   },

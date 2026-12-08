@@ -247,7 +247,7 @@ describe("list: order, search, filters, counts, paging", () => {
     const s = await seed(u);
     const r = await list(u);
     expect(r.body.stories.map((x) => x.id)).toEqual([s.old.id, s.both.id, s.recent.id, s.mid.id]);
-    expect(Object.keys(r.body.stories[0]).sort()).toEqual(["excerpt", "happenedOn", "id", "pinned", "questionKinds", "status", "tags", "title", "updatedAt"]);
+    expect(Object.keys(r.body.stories[0]).sort()).toEqual(["excerpt", "happenedOn", "id", "pinned", "questionKinds", "questionText", "status", "tags", "title", "updatedAt"]);
     expect(r.body.nextCursor).toBeNull();
   });
 

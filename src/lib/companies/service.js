@@ -5,6 +5,7 @@
  * types is stored per user as `WatchedCompany.displayName`. Every read is scoped to the caller's
  * watch list (admins may read any company).
  */
+import { limitsApply } from "../auth/limit-policy.js";
 import prisma from "../db.js";
 import { enqueue } from "../jobs/queue.js";
 import { FeatureError } from "../catalog/error-codes.js";
@@ -55,7 +56,7 @@ export async function addCompany(user, { probeWorkItemId, companyName = null, la
     if (existingWatch && sourceWatch && !sourceWatch.hidden) {
       throw new FeatureError(409, "already_watching", undefined, { companyId: source.companyId });
     }
-    if (!existingWatch && (await db.watchedCompany.count({ where: { userId: user.id } })) >= MAX_WATCHED_COMPANIES) {
+    if (!existingWatch && limitsApply(user) && (await db.watchedCompany.count({ where: { userId: user.id } })) >= MAX_WATCHED_COMPANIES) {
       throw new FeatureError(409, "watch_limit");
     }
     if (existingWatch) await assertSourceRoom(db, { userId: user.id, companyId: source.companyId });

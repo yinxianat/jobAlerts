@@ -15,6 +15,6 @@ export const POST = userRoute(async (request, { user }) => {
   }
   const sourceIds = await userActiveSourceIds(user.id, { companyId });
   if (sourceIds.length === 0) throw new FeatureError(409, "no_sources");
-  consumeCheckNow(user.id);
+  consumeCheckNow(user);
   return Response.json(await startManualRun({ userId: user.id, sourceIds, companyId: companyId ?? null }), { status: 202 });
 });

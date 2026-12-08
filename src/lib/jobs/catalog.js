@@ -23,6 +23,7 @@ export const WORK_TYPES = Object.freeze({
   "company.facts": def("company.facts", PRIORITY.FACTS, 1),
   "source.relink": def("source.relink", PRIORITY.RELINK, 1),
   "match.ai": def("match.ai", PRIORITY.MATCH_AI, 3), // V1-25: never linked to runs
+  "feed.generate": def("feed.generate", PRIORITY.FEED, 1), // DQ-2: never retried automatically (no double charge)
 });
 
 /** Defaults for a type not in the catalog. */

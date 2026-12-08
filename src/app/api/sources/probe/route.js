@@ -1,3 +1,4 @@
+import { adminBurst, limitsApplyFor } from "#lib/auth/limit-policy.js";
 import { createHash } from "node:crypto";
 import { badRequest, parseJsonBody, rateLimited, requireString } from "#lib/http.js";
 import { enqueue, withUserWorkLock } from "#lib/jobs/queue.js";
@@ -12,6 +13,10 @@ const HOUR = 3_600_000;
  * run under the per-user work lock together with the enqueue, so parallel probes can't overshoot (R2-22).
  */
 async function probeLimit(tx, userId) {
+  if (!(await limitsApplyFor(tx, userId))) {
+    const burst = adminBurst(userId); // admins: no probe quota, only the burst rail (limit-policy.js)
+    return burst.allowed ? 0 : burst.retryAfter;
+  }
   const now = Date.now();
   const count = (ms) => tx.workItem.count({ where: { type: WORK_TYPES.SOURCE_PROBE, requestedById: userId, createdAt: { gte: new Date(now - ms) } } });
   if ((await count(HOUR)) >= PROBES_PER_HOUR) return 15 * 60;

@@ -5,6 +5,7 @@
  * Explicit [Save] with an unsaved-changes guard and a "Saved ✓" toast; [Delete] asks first.
  * Fields are checked with the API's own rules before sending (src/lib/stories/form.js).
  * Story text is shown only in form controls (React text, never HTML; SB-5).
+ * v2 (SB2-1, SB2-5): voice input on "Your story" and the AI story coach (StoryCoach).
  */
 import { useEffect, useId, useMemo, useState } from "react";
 import Link from "next/link";
@@ -22,6 +23,8 @@ import Icon from "@/components/ui/icons.js";
 import { ErrorState, FullPageError, Skeleton } from "@/components/ui/Misc.js";
 import { useToast } from "@/components/ui/Toast.js";
 import { KindToggles, StoryStatusBadge, TagPicker } from "./StoryChips.js";
+import StoryCoach from "./StoryCoach.js";
+import VoiceInput from "./VoiceInput.js";
 import { useUnsavedGuard } from "./useUnsavedGuard.js";
 
 const STAR_COPY = {
@@ -40,8 +43,8 @@ function NotFound() {
   return <FullPageError title={NOT_FOUND_TITLE} primary={{ label: "Back to stories", href: "/stories" }} />;
 }
 
-/** @param {{id:string}} props */
-export default function StoryEditor({ id }) {
+/** @param {{id:string, autoPolish?:boolean}} props `autoPolish` starts a draft once loaded (from quick capture) */
+export default function StoryEditor({ id, autoPolish = false }) {
   const path = `/api/stories/${encodeURIComponent(id)}`;
   const { status, data, error, refresh } = useApi(path);
   const { toast } = useToast();
@@ -56,6 +59,7 @@ export default function StoryEditor({ id }) {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState(null);
   const [savedStatus, setSavedStatus] = useState(null);
+  const [storyMeta, setStoryMeta] = useState(null);
   const starId = useId();
   const dirty = isDirty(form, saved);
   const { dialog, leave, release } = useUnsavedGuard(dirty);
@@ -68,6 +72,7 @@ export default function StoryEditor({ id }) {
       setForm(f);
       setSaved(f);
       setSavedStatus(data.story.status);
+      setStoryMeta(data.story);
       setStarOpen(STAR_FIELDS.some((k) => f[k]));
     });
   }, [data, form]);
@@ -101,6 +106,7 @@ export default function StoryEditor({ id }) {
       setForm(f);
       setSaved(f);
       setSavedStatus(res.story.status);
+      setStoryMeta(res.story);
       toast({ message: "Saved ✓", tone: "success" });
     } catch (err) {
       if (err.code === "not_found") {
@@ -114,6 +120,17 @@ export default function StoryEditor({ id }) {
     } finally {
       setSaving(false);
     }
+  }
+
+  // After an AI draft is saved or undone: the editor shows the story the server now has.
+  function replaceStory(story) {
+    const f = toForm(story);
+    setForm(f);
+    setSaved(f);
+    setSavedStatus(story.status);
+    setStoryMeta(story);
+    setErrors({});
+    if (STAR_FIELDS.some((k) => f[k])) setStarOpen(true);
   }
 
   async function doDelete() {
@@ -197,8 +214,14 @@ export default function StoryEditor({ id }) {
         </div>
 
         <div data-field="originalText">
+          {form.questionText ? (
+            <div className="mb-3 rounded-sm border border-border bg-surface-2 p-3" data-testid="story-question">
+              <p className="text-[13px] font-semibold uppercase tracking-wide text-muted">Question</p>
+              <p className="pre-line mt-1 font-semibold break-anywhere">{form.questionText}</p>
+            </div>
+          ) : null}
           <TextArea
-            label="Your story (your own words)"
+            label={form.questionText ? "Your answer" : "Your story (your own words)"}
             value={form.originalText}
             onChange={onText("originalText")}
             maxLength={STORY_LIMITS.text}
@@ -208,7 +231,17 @@ export default function StoryEditor({ id }) {
             helper="Rough English is fine. You can shape it below."
             counter={counter(form.originalText, STORY_LIMITS.text)}
           />
+          <div className="mt-2">
+            <VoiceInput
+              label={form.questionText ? "Speak your answer" : "Speak your story"}
+              showPrivacy
+              onAppend={(t) => set("originalText")(form.originalText.trim() ? `${form.originalText.trimEnd()}\n${t}` : t)}
+              onTypeInstead={() => document.querySelector('[data-field="originalText"] textarea')?.focus()}
+            />
+          </div>
         </div>
+
+        {storyMeta && !gone ? <StoryCoach storyId={id} story={storyMeta} dirty={dirty} onStoryReplaced={replaceStory} autoStart={autoPolish} /> : null}
 
         <section className="rounded-md border border-border bg-surface">
           <h2>
@@ -283,7 +316,6 @@ export default function StoryEditor({ id }) {
           onChange={set("ready")}
         />
 
-        <p className="rounded-sm bg-surface-2 p-3 text-[14px] text-muted">AI help to polish your English is coming later. Your original words will always be kept.</p>
       </div>
 
       {saveError ? <ErrorAlert error={saveError} context="save" onRetry={save} onDismiss={() => setSaveError(null)} className="mt-5" /> : null}

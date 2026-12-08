@@ -52,8 +52,11 @@ export function formatStory(s, n) {
     `Question kinds: ${(s.questionKinds ?? []).map((k) => QUESTION_KIND_LABEL[k] ?? k).join(", ") || "Behavioral"}`,
     ...(s.tags?.length ? [`Tags: ${s.tags.map(storyTagLabel).join(", ")}`] : []),
     ...(s.skills?.length ? [`Skills: ${s.skills.join(", ")}`] : []),
+    ...(s.questionText ? [`Question: ${s.questionText}`] : []),
     "",
-    ...block("Your story (your own words)", s.originalText),
+    ...(s.questionText
+      ? block("Your answer (your own words)", s.originalText || "Not answered yet.")
+      : block("Your story (your own words)", s.originalText)),
     ...STAR_FIELDS.flatMap((f) => block(STAR_HEADING[f], s[f])),
     ...block("Impact", s.impact),
   ];

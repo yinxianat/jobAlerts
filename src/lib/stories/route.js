@@ -10,7 +10,7 @@
  */
 import { jsonError, rateLimited, withErrorHandling } from "../http.js";
 import { requireUser } from "../auth/guards.js";
-import { checkRateLimit } from "../rate-limit.js";
+import { limitedOrBurst } from "../auth/limit-policy.js";
 import { logger } from "../logger.js";
 import { expectedErrorResponse } from "../catalog/respond.js";
 import { STORY_WRITE_LIMIT } from "./validate.js";
@@ -30,7 +30,8 @@ export function privateJson(body, status = 200) {
 /**
  * Wrap a story route handler. The handler gets `(request, {user, params})`.
  * @param {(request:Request, ctx:{user:object, params:object}) => Promise<Response>} handler
- * @param {{write?:boolean}} [options] `write` counts the request against STORY_WRITE_LIMIT (60 per 10 minutes per user)
+ * @param {{write?:boolean}} [options] `write` counts the request against STORY_WRITE_LIMIT (60 per 10 minutes per
+ *   user; admins use the 60/minute burst rail instead, src/lib/auth/limit-policy.js)
  * @returns {(request:Request, ctx?:{params?:Promise<object>|object}) => Promise<Response>}
  */
 export function storyRoute(handler, { write = false } = {}) {
@@ -39,7 +40,8 @@ export function storyRoute(handler, { write = false } = {}) {
       const auth = await requireUser(request);
       if (auth.response) return auth.response;
       if (write) {
-        const limit = checkRateLimit(`stories:write:${auth.user.id}`, STORY_WRITE_LIMIT);
+        // ADMIN LIMIT POLICY: admins spend the shared burst allowance instead of the 60/10 min limit.
+        const limit = limitedOrBurst(auth.user, `stories:write:${auth.user.id}`, STORY_WRITE_LIMIT);
         if (!limit.allowed) return rateLimited(limit.retryAfter);
       }
       const params = (await ctx?.params) ?? {};

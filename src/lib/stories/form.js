@@ -21,6 +21,8 @@ export function toForm(story) {
   form.questionKinds = [...(story?.questionKinds ?? ["BEHAVIORAL"])];
   form.skills = [...(story?.skills ?? [])];
   form.ready = story?.status === "READY";
+  // DQ-3: read-only; a story saved from a question may have an empty answer.
+  form.questionText = story?.questionText ?? "";
   return form;
 }
 
@@ -62,7 +64,8 @@ export function isDirty(form, saved) {
 }
 
 /**
- * Validate every field separately, so the editor can show all problems at once.
+ * Validate every field separately, so the editor can show all problems at once. A story with a
+ * question (DQ-3) may keep its answer empty.
  * @param {object} form
  * @param {{now?:Date}} [options]
  * @returns {Record<string, string>} field → message; empty when the form can be saved
@@ -72,7 +75,7 @@ export function validateForm(form, { now = new Date() } = {}) {
   const body = toPatch(form);
   for (const [field, value] of Object.entries(body)) {
     if (field === "happenedOn") continue;
-    const r = validateStoryPatch({ [field]: value }, { now });
+    const r = validateStoryPatch({ [field]: value }, { now, allowEmptyText: Boolean(form.questionText) });
     if (!r.ok) errors[r.field] = r.message;
   }
   const month = formMonth(form);

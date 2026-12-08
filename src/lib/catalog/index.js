@@ -22,6 +22,8 @@ export const ENUMS = Object.freeze({
   RunSourceState: e("PENDING", "DONE"), // S-1 (phase 2): CheckRunSource.state
   StoryStatus: e("DRAFT", "READY"), // Story Bank v1 (SB-2)
   QuestionKind: e("BEHAVIORAL", "TECHNICAL"), // Story Bank v1; phase 4 adds practice kinds
+  FeedItemStatus: e("NEW", "SAVED", "ANSWERED", "DISMISSED"), // Daily Questions (DQ-4)
+  FeedRelevance: e("RELEVANT", "SOMEWHAT", "NOT_RELEVANT"),
   CheckOutcome: e("OK", "SUSPICIOUS", "FAILED", "SKIPPED"),
   Workplace: e("ONSITE", "HYBRID", "REMOTE", "UNKNOWN"),
   Seniority: e("INTERN", "ENTRY", "MID", "SENIOR", "STAFF", "PRINCIPAL", "MANAGER", "DIRECTOR", "EXECUTIVE", "UNKNOWN"),
@@ -93,6 +95,7 @@ export const WORK_TYPES = Object.freeze({
   COMPANY_FACTS: "company.facts",
   SOURCE_RELINK: "source.relink",
   MATCH_AI: "match.ai",
+  FEED_GENERATE: "feed.generate", // Daily Questions (DQ-2)
 });
 
 /** Work priorities (plan §19.1, ENG-2: match.watch is 2 because the user is waiting). */
@@ -108,4 +111,5 @@ export const PRIORITY = Object.freeze({
   RELINK: 1,
   FACTS: 3,
   MATCH_AI: 7,
+  FEED: 2, // the user opened the feed and is waiting
 });

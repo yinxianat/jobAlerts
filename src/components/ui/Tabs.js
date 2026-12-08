@@ -104,7 +104,7 @@ export function Segmented({ options, value, onChange, ariaLabel, size = "md", di
               })
             }
             className={`relative min-w-0 flex-1 rounded-sm px-3 font-semibold whitespace-nowrap transition-colors disabled:opacity-50 ${
-              size === "sm" ? "min-h-[36px] text-[14px] after:absolute after:-inset-y-1 after:inset-x-0" : "min-h-[40px] text-[15px]"
+              size === "sm" ? "min-h-[36px] text-[14px] after:absolute after:-inset-y-1 after:inset-x-0" : "min-h-[44px] text-[15px]"
             } ${checked ? "bg-surface text-accent shadow-1" : "text-muted hover:text-text"}`}
           >
             {o.label}

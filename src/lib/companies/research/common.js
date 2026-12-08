@@ -9,6 +9,7 @@
  *   the existing add/replace paths (`loadProbeForUser` → `getForUser`) accept it (SEC-P2-13).
  * - DB-counted per-user rate limits for the research routes (survive restarts, like the probe limit).
  */
+import { adminBurst, limitsApplyFor } from "../../auth/limit-policy.js";
 import prisma from "../../db.js";
 import { WorkError, enqueue, withUserWorkLock } from "../../jobs/queue.js";
 import { WORK_TYPES } from "../../catalog/index.js";
@@ -147,6 +148,7 @@ export async function gatherAndExtract(input) {
  * @returns {Promise<number>}
  */
 export async function probeAllowance(db, userId, wanted) {
+  if (!(await limitsApplyFor(db, userId))) return Math.max(0, Math.min(wanted, RESEARCH_MAX_PROBES)); // admins: no quota; the per-search cap stays
   const now = Date.now();
   const count = (ms) => db.workItem.count({ where: { type: WORK_TYPES.SOURCE_PROBE, requestedById: userId, createdAt: { gte: new Date(now - ms) } } });
   const hour = PROBES_PER_HOUR - (await count(HOUR));
@@ -226,6 +228,12 @@ export async function enqueueRateLimited({ type, userId, payload, dedupeKey, pri
   const out = await withUserWorkLock(userId, async (tx) => {
     const active = await tx.workItem.findFirst({ where: { dedupeKey, status: { in: ["QUEUED", "RUNNING"] } }, select: { id: true } });
     if (active) return { id: active.id, deduped: true };
+    if (!(await limitsApplyFor(tx, userId))) {
+      // Admins: no hourly research limit, only the burst rail (limit-policy.js).
+      const burst = adminBurst(userId);
+      if (!burst.allowed) return { wait: burst.retryAfter };
+      return enqueue(type, payload, { dedupeKey, requestedById: userId, priority, tx });
+    }
     const since = new Date(Date.now() - HOUR);
     const recent = await tx.workItem.findMany({ where: { type, requestedById: userId, createdAt: { gte: since } }, select: { createdAt: true }, orderBy: { createdAt: "asc" }, take: perHour });
     if (recent.length >= perHour) return { wait: Math.max(60, Math.ceil((recent[0].createdAt.getTime() + HOUR - Date.now()) / 1000)) };

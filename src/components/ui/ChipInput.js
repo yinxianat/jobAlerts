@@ -30,7 +30,7 @@ export default function ChipInput({ label, values, onChange, suggestions = [], h
         {values.map((v) => (
           <span key={v} className="inline-flex items-center gap-1 rounded-sm bg-accent-soft pl-2 text-[14px] font-semibold text-text">
             {v}
-            <button type="button" aria-label={`Remove ${v}`} onClick={() => remove(v)} className="inline-flex h-9 w-9 items-center justify-center rounded-sm text-muted hover:text-text">
+            <button type="button" aria-label={`Remove ${v}`} onClick={() => remove(v)} className="inline-flex h-11 w-11 items-center justify-center rounded-sm text-muted hover:text-text">
               <Icon name="x" size={14} />
             </button>
           </span>
@@ -63,7 +63,7 @@ export default function ChipInput({ label, values, onChange, suggestions = [], h
               setDraft("");
             }
           }}
-          className="min-h-[40px] min-w-[140px] flex-1 bg-transparent px-2 text-[16px] focus:outline-none"
+          className="min-h-[44px] min-w-[140px] flex-1 bg-transparent px-2 text-[16px] focus:outline-none"
         />
       </div>
       {helper || error ? (

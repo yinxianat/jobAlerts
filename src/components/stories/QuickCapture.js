@@ -4,6 +4,7 @@
  * words. "Need an idea?" shows one random prompt with [Use this] and [Another]; using a prompt
  * shows it above the textarea and sets its tag. A failed save keeps the text and shows the
  * error with a way out. The session-expired case doesn't auto-redirect, so typed text isn't lost.
+ * v2 (SB2-1, SB2-5): voice input, and after a save, "Make it a story with AI" for users with AI budget.
  */
 import { forwardRef, useImperativeHandle, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -15,6 +16,8 @@ import ErrorAlert from "@/components/ui/ErrorAlert.js";
 import { TextArea } from "@/components/ui/Field.js";
 import { Badge } from "@/components/ui/Misc.js";
 import { useToast } from "@/components/ui/Toast.js";
+import { useUser } from "@/components/app/UserContext.js";
+import VoiceInput from "./VoiceInput.js";
 
 const COUNTER_FROM = STORY_LIMITS.text - 500;
 
@@ -25,6 +28,8 @@ const COUNTER_FROM = STORY_LIMITS.text - 500;
 const QuickCapture = forwardRef(function QuickCapture({ prompt, onPromptChange, onSaved }, ref) {
   const router = useRouter();
   const { toast } = useToast();
+  const { aiUsage } = useUser();
+  const canPolish = Number(aiUsage?.budgetCents) > 0;
   const textRef = useRef(null);
   const [text, setText] = useState("");
   const [idea, setIdea] = useState(null);
@@ -53,7 +58,13 @@ const QuickCapture = forwardRef(function QuickCapture({ prompt, onPromptChange, 
       setIdea(null);
       onPromptChange(null);
       const id = res?.story?.id;
-      toast({ message: "Saved ✓", tone: "success", action: id ? { label: "Shape it", onClick: () => router.push(`/stories/${encodeURIComponent(id)}`) } : undefined });
+      const open = (q) => router.push(`/stories/${encodeURIComponent(id)}${q}`);
+      toast({
+        message: "Saved ✓",
+        tone: "success",
+        duration: canPolish ? 8000 : 5000,
+        action: id ? (canPolish ? { label: "Make it a story with AI", onClick: () => open("?polish=1") } : { label: "Shape it", onClick: () => open("") }) : undefined,
+      });
       onSaved(res?.story);
     } catch (err) {
       if (err.field === "originalText") setFieldError(err.message || "Check your story and try again.");
@@ -101,6 +112,17 @@ const QuickCapture = forwardRef(function QuickCapture({ prompt, onPromptChange, 
           error={fieldError || undefined}
           counter={text.length > COUNTER_FROM ? { text: `${text.length.toLocaleString("en-US")} / ${STORY_LIMITS.text.toLocaleString("en-US")}`, over: text.length > STORY_LIMITS.text } : undefined}
         />
+        <div className="mt-2">
+          <VoiceInput
+            label="Speak"
+            showPrivacy
+            onAppend={(t) => {
+              setText((x) => (x.trim() ? `${x.trimEnd()}\n${t}` : t));
+              setFieldError("");
+            }}
+            onTypeInstead={() => textRef.current?.focus()}
+          />
+        </div>
         {error ? <ErrorAlert error={error} context="save" onRetry={save} onDismiss={() => setError(null)} compact className="mt-3" /> : null}
         <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
           <Button type="submit" loading={saving} loadingLabel="Saving…" className="w-full sm:w-auto">

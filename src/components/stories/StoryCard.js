@@ -2,7 +2,8 @@
 /**
  * One story in the list (SB-6): title, 2-line excerpt, tag chips, Draft/Ready, the month it
  * happened and a pin toggle. The whole card opens the editor; the pin button sits above that
- * link. Story text is React text only (SB-5).
+ * link. Story text is React text only (SB-5). A question saved from the feed without an answer
+ * shows "Not answered yet" (DQ-3).
  */
 import Link from "next/link";
 import { formatMonth } from "#lib/stories/export.js";
@@ -33,7 +34,11 @@ export default function StoryCard({ story, onTogglePin, pinBusy = false }) {
           <PinIcon filled={story.pinned} />
         </button>
       </div>
-      {story.excerpt ? <p className="pre-line line-clamp-2 mt-1 text-[15px] text-muted break-anywhere">{story.excerpt}</p> : null}
+      {story.excerpt ? (
+        <p className="pre-line line-clamp-2 mt-1 text-[15px] text-muted break-anywhere">{story.excerpt}</p>
+      ) : story.questionText ? (
+        <p className="mt-1 text-[15px] italic text-muted" data-testid="not-answered">Not answered yet</p>
+      ) : null}
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <StoryStatusBadge status={story.status} />
         {story.happenedOn ? <span className="text-[13px] text-muted">{formatMonth(story.happenedOn)}</span> : null}

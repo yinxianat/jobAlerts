@@ -10,6 +10,7 @@
  */
 import { useCallback, useMemo, useState } from "react";
 import Link from "next/link";
+import FeedTodayCard from "@/components/feed/FeedTodayCard.js";
 import { api } from "#lib/client/api.js";
 import { useApi, useNow } from "#lib/client/hooks.js";
 import { formatClock } from "#lib/client/format.js";
@@ -296,6 +297,11 @@ export default function Today() {
           ) : null}
         </section>
       ) : null}
+
+      {/* Daily Questions (DQ-1): read-only card; it never starts a batch. */}
+      <div className="mt-8">
+        <FeedTodayCard />
+      </div>
 
       {stale.length ? (
         <section className="mt-8" aria-labelledby="stale">

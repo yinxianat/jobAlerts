@@ -6,6 +6,7 @@
  * Every query that takes an id filters by the caller in the same query (Leeway rule 8).
  */
 import prisma from "../db.js";
+import { limitedOrBurst, limitsApply, limitsApplyFor } from "../auth/limit-policy.js";
 import { enqueue, getForUser } from "../jobs/queue.js";
 import { checkRateLimit } from "../rate-limit.js";
 import { localDate } from "../time.js";
@@ -152,11 +153,13 @@ export async function startManualRun({ userId, sourceIds, companyId = null, matc
 
 /**
  * Consume the per-user Check-now allowance.
- * @param {string} userId
+ * @param {{id:string, role?:string}|string} user
  * @throws {FeatureError} 429 rate_limited
  */
-export function consumeCheckNow(userId) {
-  const rl = checkRateLimit(`checknow:${userId}`, { maxRequests: 1, windowMs: CHECK_NOW_WINDOW_MS });
+export function consumeCheckNow(user) {
+  // Admins: no Check-now window, only the burst rail (limit-policy.js). Accepts a user or (legacy) an id.
+  const u = typeof user === "string" ? { id: user } : user;
+  const rl = limitedOrBurst(u, `checknow:${u.id}`, { maxRequests: 1, windowMs: CHECK_NOW_WINDOW_MS });
   if (!rl.allowed) throw new FeatureError(429, "rate_limited", `You can check again in ${Math.ceil(rl.retryAfter / 60)} minutes.`, { retryAfter: rl.retryAfter });
 }
 
@@ -258,6 +261,7 @@ export async function findOrCreateSource(db, probe, { userId, companyId }) {
  */
 export async function assertSourceRoom(db, { userId, companyId, exceptSourceId = null }) {
   await db.$queryRaw`SELECT "id" FROM "WatchedCompany" WHERE "userId" = ${userId} AND "companyId" = ${companyId} FOR UPDATE`;
+  if (!(await limitsApplyFor(db, userId))) return; // admins: no per-company page cap (limit-policy.js)
   const mine = await db.sourceWatch.count({
     where: { userId, hidden: false, source: { companyId }, ...(exceptSourceId ? { sourceId: { not: exceptSourceId } } : {}) },
   });
@@ -276,6 +280,7 @@ export async function assertSourceRoom(db, { userId, companyId, exceptSourceId =
 export async function assertGenericRoom(db, { userId, source, exceptSourceId = null }) {
   if (source?.platform !== "GENERIC_HTML") return;
   const user = await db.user.findUnique({ where: { id: userId }, select: { role: true, aiDailyBudgetCents: true } });
+  if (!limitsApply(user)) return; // admins: no generic-page cap (limit-policy.js)
   try {
     await assertGenericWatchRoom(db, { userId, budgetCents: userBudgetCents(user), exceptSourceId });
   } catch (err) {
@@ -344,9 +349,9 @@ export async function retrySource(user, sourceId) {
   if (w.paused) throw new FeatureError(409, "source_inactive", "This hiring page is paused for you. Resume it first.");
   const paused = await prisma.companySource.findUnique({ where: { id: sourceId }, select: { adminPausedAt: true } });
   if (paused?.adminPausedAt) throw new FeatureError(409, "source_inactive", "An administrator paused checks for this hiring page.");
-  const rl = checkRateLimit(`retry:${user.id}:${sourceId}`, { maxRequests: 1, windowMs: RETRY_WINDOW_MS });
+  const rl = limitedOrBurst(user, `retry:${user.id}:${sourceId}`, { maxRequests: 1, windowMs: RETRY_WINDOW_MS });
   if (!rl.allowed) throw new FeatureError(429, "rate_limited", `You can retry this page in ${Math.ceil(rl.retryAfter / 60)} minutes.`, { retryAfter: rl.retryAfter });
-  consumeCheckNow(user.id);
+  consumeCheckNow(user);
   const source = await prisma.companySource.findUnique({ where: { id: sourceId }, select: { companyId: true } });
   return startManualRun({ userId: user.id, sourceIds: [sourceId], companyId: source.companyId });
 }

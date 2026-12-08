@@ -17,6 +17,7 @@
  * `{version, researchedAt, mode, fields:{[field]:{value, provenance, quote, sourceUrl, sourceHost, basis?}},
  *   lowConfidence:[…], sources:[{url,title}], domain, ein, incomplete}`.
  */
+import { limitsApply } from "../../auth/limit-policy.js";
 import prisma from "../../db.js";
 import { Prisma } from "../../../generated/prisma/client.ts";
 import { WorkError, enqueue, withUserWorkLock } from "../../jobs/queue.js";
@@ -105,7 +106,8 @@ export async function requestFactsResearch(user, companyId) {
     if (mode === "recheck") {
       const fresh = await tx.company.findUnique({ where: { id: companyId }, select: { factsRecheckAt: true } });
       const since = Date.now() - RECHECK_INTERVAL_MS;
-      if (fresh.factsRecheckAt && fresh.factsRecheckAt.getTime() > since) {
+      // Admins: no 24 h recheck limit (limit-policy.js); the dedupe key still prevents parallel runs.
+      if (limitsApply(user) && fresh.factsRecheckAt && fresh.factsRecheckAt.getTime() > since) {
         const retryAfter = Math.ceil((fresh.factsRecheckAt.getTime() - since) / 1000);
         throw new FeatureError(429, "facts_recheck_too_soon", undefined, { retryAfter, availableAt: new Date(fresh.factsRecheckAt.getTime() + RECHECK_INTERVAL_MS).toISOString() });
       }

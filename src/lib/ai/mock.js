@@ -8,6 +8,8 @@
  *   __infra__   → INFRASTRUCTURE      __refuse__  → stop_reason "refusal"
  *   __garbage__ → text that isn't the requested JSON      __slow__ → 3 s delay (honours the signal)
  *   __newclaim__→ a story-polish draft that adds a claim (phase 4 fixture)
+ * A schema module with `mockFrom(promptText)` supplies its own fixture (Story Bank v2: story-polish and
+ * story-judge, see src/lib/stories/polish-mock.js).
  *
  * Research (phase 2, V1-13 = ENG-P2-18 ∪ SEC-P2-19): the first word matching /\bMock[A-Z][a-z]+\b/ in
  * the prompt picks `tests/fixtures/ai/research/<Word>.json` = {gatherBlocks, stopReasons?, extractJson}.
@@ -138,6 +140,13 @@ export async function mockMessage({ system, messages, outputSchema, signal, feat
   if (all.includes("__infra__")) throw new AiError("INFRASTRUCTURE", { message: "simulated outage" });
   if (all.includes("__refuse__")) return { stop_reason: "refusal", model: MOCK_MODEL, content: [], usage };
   if (all.includes("__garbage__")) return { stop_reason: "end_turn", model: MOCK_MODEL, content: [{ type: "text", text: "As an AI language model I cannot help" }], usage };
+  // Story Bank v2 (2026-12-08): a schema module may carry a deterministic fixture `mockFrom(promptText)`
+  // returning a value or "refusal" (story-polish, story-judge). The global triggers above still win.
+  if (typeof outputSchema?.mockFrom === "function") {
+    const value = outputSchema.mockFrom(all);
+    if (value === "refusal") return { stop_reason: "refusal", model: MOCK_MODEL, content: [], usage };
+    return { stop_reason: "end_turn", model: MOCK_MODEL, content: [{ type: "text", text: JSON.stringify(value) }], usage };
+  }
   if (all.includes("__newclaim__")) {
     const text = JSON.stringify({ text: "I led a team of 40 engineers.", changes: [], newClaims: ["led a team of 40 engineers"] });
     return { stop_reason: "end_turn", model: MOCK_MODEL, content: [{ type: "text", text }], usage };

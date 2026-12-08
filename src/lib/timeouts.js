@@ -57,6 +57,7 @@ export const WORK_TIMEOUT_MS = Object.freeze({
   "company.facts": 210 * SECOND,
   "source.relink": 210 * SECOND,
   "match.ai": 120 * SECOND,
+  "feed.generate": 120 * SECOND, // DQ-2
 });
 /** Phase 2 research sub-budgets (V1-26); their sum must stay under each research item's timeout. */
 export const RESEARCH_GATHER_MS = 110 * SECOND;

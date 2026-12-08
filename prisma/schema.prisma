@@ -189,6 +189,10 @@ model User {
   matches        JobMatch[]
   flagDismissals FlagDismissal[]
   stories        Story[]
+  feedPreference FeedPreference?
+  feedDays       FeedDay[]
+  feedQuestions  FeedQuestion[]
+  feedFeedback   FeedFeedback[]
 }
 
 model Session {
@@ -641,9 +645,96 @@ model Story {
   status        StoryStatus    @default(DRAFT)
   pinned        Boolean        @default(false)
   promptKey     String?
-  createdAt     DateTime       @default(now())
-  updatedAt     DateTime       @updatedAt
-  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  polishSession    Json? // Story Bank v2 (SB2-2): {rounds:[{feedback, draft, newClaims, createdAt}] (≤ 6), status}
+  prevStarJson     Json? // one level of undo for an accepted polish (SB2-3)
+  aiPolishedAt     DateTime?
+  questionText     String? // set when saved from the Daily Questions feed (DQ-3); then originalText may be empty
+  sourceQuestionId String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, updatedAt])
+}
+
+// Daily Questions feed (TEAM-BRIEF "DAILY QUESTIONS FEED BRIEF", owner request 2026-12-08). Private per user.
+enum FeedItemStatus {
+  NEW
+  SAVED
+  ANSWERED
+  DISMISSED
+}
+
+enum FeedRelevance {
+  RELEVANT
+  SOMEWHAT
+  NOT_RELEVANT
+}
+
+model FeedPreference {
+  userId     String         @id
+  kinds      QuestionKind[] @default([BEHAVIORAL, TECHNICAL])
+  themes     String[]
+  techStack  String[]
+  level      Seniority?
+  industries String[]
+  roles      String[]
+  perDay     Int            @default(3) // 1..5
+  guidance   String? // ≤ 300, fenced as untrusted data in prompts
+  paused     Boolean        @default(false)
+  updatedAt  DateTime       @updatedAt
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// One row per user per Pacific day: at most one daily batch plus one "more" (DQ-2, abuse limit).
+model FeedDay {
+  userId    String
+  localDate String // "YYYY-MM-DD" in SCHEDULE_TIMEZONE
+  status    String // "generating" | "ready" | "failed" | "fallback"
+  extraUsed Boolean  @default(false)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, localDate])
+}
+
+model FeedQuestion {
+  id            String         @id @default(cuid())
+  userId        String
+  localDate     String
+  batch         Int            @default(0) // 0 = daily, 1 = "more"
+  source        String // "ai" | "library"
+  kind          QuestionKind
+  text          String
+  textHash      String // sha256 of the normalised text; no repeats per user
+  tags          String[]
+  level         String?
+  whyAsked      String?
+  steps         Json // [≤ 5 short thinking steps]
+  exampleAnswer String? // AI example, never copied into a Story
+  followUps     Json
+  status        FeedItemStatus @default(NEW)
+  storyId       String?
+  createdAt     DateTime       @default(now())
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  feedback      FeedFeedback?
+
+  @@unique([userId, textHash])
+  @@index([userId, localDate])
+}
+
+model FeedFeedback {
+  id         String        @id @default(cuid())
+  userId     String
+  questionId String        @unique
+  relevance  FeedRelevance
+  reasons    String[]
+  comment    String? // ≤ 500, fenced as untrusted data in prompts
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @updatedAt
+  user       User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  question   FeedQuestion  @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
 }

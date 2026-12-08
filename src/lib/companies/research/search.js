@@ -12,6 +12,7 @@
  * verified domain. `provenance`, `verified` and `jobCount` are computed here, never by the model.
  * "Add" (`addCompaniesFromSearch`) takes 1–5 of the caller's probe items in one transaction.
  */
+import { limitsApply } from "../../auth/limit-policy.js";
 import { createHash } from "node:crypto";
 import prisma from "../../db.js";
 import { WorkError } from "../../jobs/queue.js";
@@ -294,7 +295,7 @@ export async function addCompaniesFromSearch(user, { probeWorkItemIds, companyNa
     const mine = await db.sourceWatch.findMany({ where: { userId: user.id, sourceId: { in: found.map((s) => s.id) }, hidden: false } });
     const newOnes = found.filter((s) => !mine.some((w) => w.sourceId === s.id));
     if (existingWatch && newOnes.length === 0) throw new FeatureError(409, "already_watching", undefined, { companyId });
-    if (!existingWatch && (await db.watchedCompany.count({ where: { userId: user.id } })) >= MAX_WATCHED_COMPANIES) throw new FeatureError(409, "watch_limit");
+    if (!existingWatch && limitsApply(user) && (await db.watchedCompany.count({ where: { userId: user.id } })) >= MAX_WATCHED_COMPANIES) throw new FeatureError(409, "watch_limit");
     const company = await db.company.findUnique({ where: { id: companyId } });
     const typed = companyName && companyName !== company.name ? companyName : null;
     const watch = existingWatch ?? (await db.watchedCompany.create({ data: { userId: user.id, companyId, displayName: typed } }));

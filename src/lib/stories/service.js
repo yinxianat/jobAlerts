@@ -9,13 +9,15 @@ import { Prisma } from "../../generated/prisma/client.ts";
 import { FeatureError } from "../catalog/error-codes.js";
 import { QUESTION_KINDS, STORY_TAG_KEYS, isStoryTag } from "../catalog/stories.js";
 import { STAR_FIELDS, STORY_LIMITS, deriveTitle, storyExcerpt } from "./validate.js";
+import { sessionView } from "./polish-shared.js";
+import { limitsApply, limitsApplyFor } from "../auth/limit-policy.js";
 
 /** Stories per page in the list. */
 export const STORY_PAGE_SIZE = 50;
 
 const NOT_FOUND = "This story doesn't exist or was deleted.";
 const ORDER = [{ pinned: "desc" }, { updatedAt: "desc" }, { id: "desc" }];
-const LIST_SELECT = { id: true, title: true, originalText: true, tags: true, questionKinds: true, status: true, pinned: true, happenedOn: true, updatedAt: true };
+const LIST_SELECT = { id: true, title: true, originalText: true, questionText: true, tags: true, questionKinds: true, status: true, pinned: true, happenedOn: true, updatedAt: true };
 
 /** @returns {FeatureError} the one 404 every story route uses */
 function notFound() {
@@ -23,7 +25,8 @@ function notFound() {
 }
 
 /**
- * Full API shape of a story (everything but `userId`).
+ * Full API shape of a story (everything but `userId` and the raw undo copy). v2 adds the open polish
+ * session, `canUndoPolish` and `aiPolishedAt`.
  * @param {object} s Story row
  * @returns {object}
  */
@@ -46,6 +49,11 @@ export function storyView(s) {
     status: s.status,
     pinned: s.pinned,
     promptKey: s.promptKey,
+    questionText: s.questionText ?? null,
+    sourceQuestionId: s.sourceQuestionId ?? null,
+    polishSession: sessionView(s.polishSession),
+    canUndoPolish: Boolean(s.prevStarJson),
+    aiPolishedAt: s.aiPolishedAt ?? null,
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
   };
@@ -54,7 +62,8 @@ export function storyView(s) {
 /**
  * List-card shape of a story (SB-4).
  * @param {object} s Story row with at least LIST_SELECT
- * @returns {{id:string, title:string, excerpt:string, tags:string[], questionKinds:string[], status:string, pinned:boolean, happenedOn:string|null, updatedAt:Date}}
+ * `excerpt` is "" for a question saved without an answer (the card shows "Not answered yet").
+ * @returns {{id:string, title:string, excerpt:string, tags:string[], questionKinds:string[], status:string, pinned:boolean, happenedOn:string|null, questionText:string|null, updatedAt:Date}}
  */
 export function storyListItem(s) {
   return {
@@ -66,6 +75,7 @@ export function storyListItem(s) {
     status: s.status,
     pinned: s.pinned,
     happenedOn: s.happenedOn,
+    questionText: s.questionText ?? null,
     updatedAt: s.updatedAt,
   };
 }
@@ -76,7 +86,7 @@ function likePattern(q) {
 }
 
 /** Text columns `q` searches (besides skills). Fixed identifiers, never user input. */
-const SEARCH_COLUMNS = ["title", "originalText", ...STAR_FIELDS, "impact", "workplace", "roleAtTime"];
+const SEARCH_COLUMNS = ["title", "originalText", "questionText", ...STAR_FIELDS, "impact", "workplace", "roleAtTime"];
 
 // One parameterised ILIKE query: Prisma's `contains` passes % and _ through as wildcards, and it
 // has no case-insensitive substring match on a text[] (skills). A user has ≤ 300 stories, so
@@ -133,21 +143,45 @@ export async function listStories(userId, query = {}) {
 }
 
 /**
- * POST /api/stories (quick capture). Enforces the 300-story cap under a per-user advisory lock,
- * so two captures at once can't both slip past it.
- * @param {string} userId
- * @param {{originalText:string, title:string, tags:string[], questionKinds:string[], promptKey:string|null}} data validated
- * @returns {Promise<{story:object}>}
- * @throws {FeatureError} 409 story_limit at 300 stories
+ * Create a story: quick capture (POST /api/stories) and the Daily Questions feed's save (DQ-3).
+ * Enforces the 300-story cap under a per-user advisory lock, so two creates at once can't both slip
+ * past it. With `sourceQuestionId`, the same lock makes saving idempotent: when the user already has a
+ * story from that question, it is returned (`created: false`) instead of a second one.
+ * `originalText` may be empty only when `questionText` is set. Callers validate text caps and catalog
+ * keys (`validateStoryCreate` for the API); this checks the answer/question rule and the caps again.
+ * @param {string|{id:string}} user the caller (a user row or its id)
+ * @param {{title?:string|null, originalText?:string, questionText?:string|null, sourceQuestionId?:string|null, tags?:string[], questionKinds?:string[], promptKey?:string|null}} input
+ * @returns {Promise<{story:object, created:boolean}>}
+ * @throws {FeatureError} 409 story_limit at 300 stories (not for admins); 400 invalid_input (originalText) for an empty
+ *   text without a question; 400 invalid_input for text over its cap
  */
-export async function createStory(userId, data) {
-  const story = await prisma.$transaction(async (tx) => {
+export async function createStory(user, input) {
+  const userId = typeof user === "string" ? user : user?.id;
+  if (typeof userId !== "string" || !userId) throw new TypeError("createStory needs a user");
+  const originalText = typeof input?.originalText === "string" ? input.originalText.trim() : "";
+  const questionText = typeof input?.questionText === "string" && input.questionText.trim() ? input.questionText.trim().slice(0, STORY_LIMITS.question) : null;
+  if (!originalText && !questionText) throw new FeatureError(400, "invalid_input", "Write a few words about what happened.", { field: "originalText" });
+  if (originalText.length > STORY_LIMITS.text) throw new FeatureError(400, "invalid_input", "Keep your story under 8,000 characters.", { field: "originalText" });
+  const sourceQuestionId = typeof input?.sourceQuestionId === "string" && input.sourceQuestionId ? input.sourceQuestionId.slice(0, 64) : null;
+  const title = (typeof input?.title === "string" && input.title.trim() ? input.title.trim() : deriveTitle(originalText, questionText)).slice(0, STORY_LIMITS.title);
+  const data = {
+    userId, title, originalText, questionText, sourceQuestionId,
+    tags: [...new Set(input?.tags ?? [])].slice(0, STORY_LIMITS.tags),
+    questionKinds: input?.questionKinds?.length ? input.questionKinds : ["BEHAVIORAL"],
+    promptKey: input?.promptKey ?? null,
+  };
+  const out = await prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`story:${userId}`}))`;
-    const count = await tx.story.count({ where: { userId } });
-    if (count >= STORY_LIMITS.perUser) throw new FeatureError(409, "story_limit");
-    return tx.story.create({ data: { userId, ...data } });
+    if (sourceQuestionId) {
+      const existing = await tx.story.findFirst({ where: { userId, sourceQuestionId } });
+      if (existing) return { story: existing, created: false };
+    }
+    // ADMIN LIMIT POLICY: the 300-story cap doesn't apply to admins.
+    const capped = typeof user === "object" && user?.role ? limitsApply(user) : await limitsApplyFor(tx, userId);
+    if (capped && (await tx.story.count({ where: { userId } })) >= STORY_LIMITS.perUser) throw new FeatureError(409, "story_limit");
+    return { story: await tx.story.create({ data }), created: true };
   });
-  return { story: storyView(story) };
+  return { story: storyView(out.story), created: out.created };
 }
 
 /**
@@ -173,10 +207,12 @@ export async function getStory(userId, id) {
  */
 export async function updateStory(userId, id, changes) {
   const story = await prisma.$transaction(async (tx) => {
-    const current = typeof id === "string" ? await tx.story.findFirst({ where: { id, userId }, select: { id: true, originalText: true } }) : null;
+    const current = typeof id === "string" ? await tx.story.findFirst({ where: { id, userId }, select: { id: true, originalText: true, questionText: true } }) : null;
     if (!current) throw notFound();
+    // DQ-3: an empty text is allowed only on a story saved from a question.
+    if (changes.originalText === "" && !current.questionText) throw new FeatureError(400, "invalid_input", "Write a few words about what happened.", { field: "originalText" });
     const data = { ...changes };
-    if (data.title === null) data.title = deriveTitle(data.originalText ?? current.originalText);
+    if (data.title === null) data.title = deriveTitle(data.originalText ?? current.originalText, current.questionText);
     const res = await tx.story.updateMany({ where: { id: current.id, userId }, data });
     if (res.count === 0) throw notFound();
     return tx.story.findFirst({ where: { id: current.id, userId } });
