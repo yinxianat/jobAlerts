@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- CareerPlans mark: a rising path on the brand blue (the accent colour #2557d6). Rounded for browser tabs. -->
+  <rect width="512" height="512" rx="112" fill="#2557d6"/>
+  <g transform="translate(0 -24)">
+  <g fill="none" stroke="#ffffff" stroke-width="40" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M140 350 L218 272 L274 318 L370 210"/>
+    <path d="M306 206 H374 V274"/>
+  </g>
+  <circle cx="140" cy="350" r="26" fill="#ffffff"/>
+  </g>
+</svg>

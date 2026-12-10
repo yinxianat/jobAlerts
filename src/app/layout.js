@@ -8,6 +8,8 @@ export const metadata = {
   applicationName: "CareerPlans",
   robots: { index: false, follow: false },
   formatDetection: { telephone: false },
+  // iOS "Add to Home Screen": the app's name under the icon, and it opens full-screen. The icon is src/app/apple-icon.png.
+  appleWebApp: { capable: true, title: "CareerPlans", statusBarStyle: "default" },
 };
 
 export const viewport = {
