@@ -5,15 +5,24 @@ import { test, expect, board, jobs, addCompany, ghBoard } from "./support/fixtur
 const isPhone = (testInfo) => testInfo.project.name.startsWith("mobile");
 
 test.describe("phone layout @mobile", () => {
-  test("bottom tab bar Today · Jobs · Companies · More; Check now reachable and ≥ 44 px", async ({ page, user }, testInfo) => {
+  test("bottom tab bar Today · Jobs · Companies · Stories · More; Check now reachable and ≥ 44 px", async ({ page, user }, testInfo) => {
     test.skip(!isPhone(testInfo), "phone only");
     const b = ghBoard("mob");
     await board("greenhouse", b.key, { jobs: jobs([1, 2]) });
     await addCompany(user.api, b.url);
     await page.goto("/today");
     const nav = page.getByRole("navigation").filter({ has: page.getByRole("link", { name: "Jobs" }) }).last();
-    for (const name of ["Today", "Jobs", "Companies"]) await expect(nav.getByRole("link", { name })).toBeVisible();
-    await expect(nav.getByRole("button", { name: "More" }).or(nav.getByRole("link", { name: "More" }))).toBeVisible();
+    for (const name of ["Today", "Jobs", "Companies", "Stories"]) await expect(nav.getByRole("link", { name })).toBeVisible();
+    const moreTab = nav.getByRole("button", { name: "More" });
+    await expect(moreTab).toBeVisible();
+    // Every tab sits on one row inside the viewport (More once wrapped under Today when Stories was added).
+    const boxes = await Promise.all([...["Today", "Jobs", "Companies", "Stories"].map((name) => nav.getByRole("link", { name }).boundingBox()), moreTab.boundingBox()]);
+    const vw = page.viewportSize().width;
+    for (const b of boxes) {
+      expect(Math.abs(b.y - boxes[0].y)).toBeLessThanOrEqual(1);
+      expect(b.x + b.width).toBeLessThanOrEqual(vw + 1);
+      expect(b.height).toBeGreaterThanOrEqual(44);
+    }
     const check = page.getByRole("button", { name: "Check now" });
     await expect(check).toBeInViewport();
     const box = await check.boundingBox();
@@ -64,5 +73,17 @@ test.describe("phone layout @mobile", () => {
     await expect(page.getByRole("link", { name: "Profile" }).filter({ visible: true }).first()).toBeVisible();
     await expect(page.getByRole("link", { name: "Settings" }).filter({ visible: true }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Sign out" }).filter({ visible: true }).first()).toBeVisible();
+    // The close button, a tap on the backdrop and navigation each close the sheet.
+    const sheet = page.getByRole("dialog", { name: "More" });
+    await page.getByRole("button", { name: "Close menu" }).tap();
+    await expect(sheet).toBeHidden();
+    await nav.getByRole("button", { name: "More" }).tap();
+    await page.mouse.click(20, 120);
+    await expect(sheet).toBeHidden();
+    await nav.getByRole("button", { name: "More" }).tap();
+    await sheet.getByRole("link", { name: "Settings" }).tap();
+    await expect(page).toHaveURL(/\/settings/);
+    await expect(sheet).toBeHidden();
+    await expect(nav.getByRole("button", { name: "More" })).toHaveAttribute("aria-expanded", "false");
   });
 });

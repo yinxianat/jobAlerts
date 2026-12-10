@@ -1,7 +1,7 @@
 "use client";
 /**
  * Primary navigation (UX §3): a collapsible left sidebar at ≥ 1024 px and a
- * bottom tab bar below it (Today · Jobs · Companies · More). Phase-1 items
+ * bottom tab bar below it (Today · Jobs · Companies · Stories · More). Phase-1 items
  * only: no Ask button and no entries for later phases.
  */
 import { useEffect, useRef, useState } from "react";
@@ -110,78 +110,129 @@ export function TabBar() {
   const pathname = usePathname();
   const { user } = useUser();
   const { main, more } = items(user);
-  const [open, setOpen] = useState(false);
-  const menuRef = useRef(null);
+  // The sheet remembers the page it was opened on, so navigating anywhere closes it without an effect.
+  const [openOn, setOpenOn] = useState(null);
+  const open = openOn === pathname;
+  const setOpen = (next) => setOpenOn((cur) => ((typeof next === "function" ? next(cur === pathname) : next) ? pathname : null));
+  const moreButton = useRef(null);
+  const sheet = useRef(null);
   const moreActive = more.some((i) => isActive(pathname, i.href));
+  const close = (refocus = false) => {
+    setOpen(false);
+    if (refocus) moreButton.current?.focus();
+  };
 
   useEffect(() => {
     if (!open) return undefined;
-    const onKey = (e) => e.key === "Escape" && setOpen(false);
-    const onClick = (e) => menuRef.current && !menuRef.current.contains(e.target) && setOpen(false);
+    const onKey = (e) => {
+      if (e.key !== "Escape") return;
+      setOpenOn(null);
+      moreButton.current?.focus();
+    };
     document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onClick);
+    // Keep the page behind the sheet still, and move focus into the sheet.
+    const root = document.documentElement;
+    const prevOverflow = root.style.overflow;
+    root.style.overflow = "hidden";
+    sheet.current?.querySelector("a, button")?.focus();
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onClick);
+      root.style.overflow = prevOverflow;
     };
   }, [open]);
 
+  const tabClass = (on) =>
+    `relative flex h-full w-full min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-[11px] font-semibold leading-tight no-underline ${on ? "text-accent" : "text-muted"}`;
+  const indicator = <span className="absolute inset-x-5 top-0 h-0.5 rounded-full bg-accent" aria-hidden="true" />;
+
   return (
-    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface-2 lg:hidden safe-bottom" ref={menuRef}>
+    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-surface-2 lg:hidden safe-bottom">
       {open ? (
-        <div id="more-menu" className="anim-pop absolute inset-x-2 bottom-full mb-2 rounded-lg border border-border bg-surface p-2 shadow-2">
-          <SignedInAs className="px-3 py-2" />
-          <ul>
-            {more.map((item) => (
-              <li key={item.href}>
-                <Link
-                  href={item.href}
-                  onClick={() => setOpen(false)}
-                  aria-current={isActive(pathname, item.href) ? "page" : undefined}
-                  className="flex min-h-[48px] items-center gap-3 rounded-md px-3 font-semibold text-text no-underline hover:bg-surface-2"
-                >
-                  <Icon name={item.icon} size={20} />
-                  {item.label}
-                </Link>
-              </li>
-            ))}
-            <li>
-              <button type="button" onClick={signOut} className="flex min-h-[48px] w-full items-center gap-3 rounded-md px-3 font-semibold text-text hover:bg-surface-2">
-                <Icon name="logout" size={20} />
+        <>
+          {/* Tap outside the sheet to close it. It stops at the tab bar, so the tabs stay usable. */}
+          <div
+            className="fixed inset-x-0 top-0 bg-black/40"
+            style={{ bottom: "calc(var(--tabbar-h) + env(safe-area-inset-bottom))" }}
+            aria-hidden="true"
+            onClick={() => close()}
+          />
+          <div
+            id="more-menu"
+            ref={sheet}
+            role="dialog"
+            aria-label="More"
+            className="anim-pop absolute inset-x-0 bottom-full max-h-[70vh] overflow-y-auto rounded-t-2xl border-t border-border bg-surface px-3 pb-3 pt-2 shadow-2"
+          >
+            <div className="mx-auto mb-1 h-1 w-10 rounded-full bg-border" aria-hidden="true" />
+            <div className="flex items-center justify-between gap-2 pl-3">
+              <SignedInAs />
+              <button
+                type="button"
+                onClick={() => close(true)}
+                aria-label="Close menu"
+                className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted hover:bg-surface-2"
+              >
+                <Icon name="x" size={20} />
+              </button>
+            </div>
+            <ul className="mt-1 flex flex-col gap-1">
+              {more.map((item) => {
+                const active = isActive(pathname, item.href);
+                return (
+                  <li key={item.href}>
+                    <Link
+                      href={item.href}
+                      onClick={() => setOpen(false)}
+                      aria-current={active ? "page" : undefined}
+                      className={`flex min-h-[52px] items-center gap-3 rounded-lg px-3 text-[16px] font-semibold no-underline ${active ? "bg-accent-soft text-accent" : "text-text hover:bg-surface-2"}`}
+                    >
+                      <Icon name={item.icon} size={22} />
+                      <span className="flex-1">{item.label}</span>
+                      <Icon name="chevronRight" size={18} className="text-muted" />
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+            <div className="mt-2 border-t border-border pt-2">
+              <button
+                type="button"
+                onClick={signOut}
+                className="flex min-h-[52px] w-full items-center gap-3 rounded-lg px-3 text-[16px] font-semibold text-danger hover:bg-surface-2"
+              >
+                <Icon name="logout" size={22} />
                 Sign out
               </button>
-            </li>
-          </ul>
-        </div>
+            </div>
+          </div>
+        </>
       ) : null}
-      <ul className="mx-auto grid h-14 max-w-[560px] grid-cols-4">
+      {/* One column per tab plus More, so every tab stays on one row however many there are. */}
+      <ul className="mx-auto grid h-[var(--tabbar-h)] max-w-[560px]" style={{ gridTemplateColumns: `repeat(${main.length + 1}, minmax(0, 1fr))` }}>
         {main.map((item) => {
           const active = isActive(pathname, item.href);
           return (
-            <li key={item.href} className="relative">
-              <Link
-                href={item.href}
-                aria-current={active ? "page" : undefined}
-                className={`flex h-full flex-col items-center justify-center gap-0.5 text-[12px] font-semibold no-underline ${active ? "text-accent" : "text-muted"}`}
-              >
-                {active ? <span className="absolute inset-x-6 top-0 h-0.5 rounded-full bg-accent" aria-hidden="true" /> : null}
+            <li key={item.href} className="min-w-0">
+              <Link href={item.href} aria-current={active ? "page" : undefined} className={tabClass(active)}>
+                {active ? indicator : null}
                 <Icon name={item.icon} size={22} />
-                {item.label}
+                <span className="max-w-full truncate">{item.label}</span>
               </Link>
             </li>
           );
         })}
-        <li className="relative">
+        <li className="min-w-0">
           <button
+            ref={moreButton}
             type="button"
             aria-expanded={open}
             aria-controls="more-menu"
             onClick={() => setOpen((o) => !o)}
-            className={`flex h-full w-full flex-col items-center justify-center gap-0.5 text-[12px] font-semibold ${moreActive || open ? "text-accent" : "text-muted"}`}
+            className={tabClass(moreActive || open)}
           >
-            {moreActive ? <span className="absolute inset-x-6 top-0 h-0.5 rounded-full bg-accent" aria-hidden="true" /> : null}
+            {moreActive ? indicator : null}
             <Icon name="more" size={22} />
-            More
+            <span className="max-w-full truncate">More</span>
           </button>
         </li>
       </ul>
