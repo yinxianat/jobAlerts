@@ -7,6 +7,8 @@
  *   __questions__    → three questions about missing specifics
  *   __judgerefuse__  → the judge refuses (the session shows `judgeUnavailable`)
  *   __judgeclaim__   → the judge reports one extra claim
+ *   __suggestclaim__ → a suggested sentence invents "cut costs by 30%" and a topic names "Acme Corp";
+ *                      polish.js must blank the first and drop the second
  * Pure; no fs.
  */
 
@@ -48,7 +50,18 @@ export function polishMockFrom(all) {
     suggestedTags: ["ownership"],
     changes: [{ before: first, after: sentence(first), why: "Moved into the Situation part of STAR." }, { before: "", after: "I needed to sort this out.", why: "Added a Task sentence so the story has all four parts." }],
     questions: ["What changed because of your work? A number helps."],
+    review: { strengths: ["You describe a real problem in your own words."], gaps: ["The result is not clear yet: what changed because of your work?"] },
+    textSuggestions: [
+      { part: "result", text: "As a result, ___ improved from ___ to ___.", why: "A measured result makes the story stronger." },
+      { part: "action", text: "I personally ___, which was the hardest part.", why: "Shows your own part." },
+    ],
+    interviewQuestions: ["Tell me about a time you solved a difficult problem."],
+    relatedTopics: ["A time you helped a teammate get unblocked."],
   };
+  if (all.includes("__suggestclaim__")) {
+    draft.textSuggestions.push({ part: "result", text: "This cut costs by 30% for the team.", why: "Adds a result." });
+    draft.relatedTopics.push("The time you rebuilt billing at Acme Corp.");
+  }
   if (all.includes("__newclaim__")) {
     draft.result = "I led a team of 40 engineers and cut costs by 30%.";
     draft.changes.push({ before: "", after: draft.result, why: "Stronger result sentence." });
@@ -68,4 +81,36 @@ export function judgeMockFrom(all) {
   if (all.includes("__judgerefuse__")) return "refusal";
   if (all.includes("__judgeclaim__")) return { claims: ["The problem was solved"] };
   return { claims: [] };
+}
+
+/**
+ * Coach Q&A follow-up questions fixture (2026-12-10). Skips questions found in the already_asked block,
+ * so "Ask me more" visibly moves on.
+ * @param {string} all
+ * @returns {object} a `story-questions` value
+ */
+export function questionsMockFrom(all) {
+  const asked = fenced(all, "already_asked").toLowerCase();
+  const answered = [...String(all).matchAll(/Q: ([^\n]*)/g)].map((m) => m[1].toLowerCase());
+  const pool = [
+    "What was your own part in this, step by step?",
+    "How did you know it worked? What did you measure?",
+    "What was the hardest decision, and what else did you consider?",
+    "Who else was involved, and how did you work with them?",
+    "What would you do differently next time?",
+    "What did you learn from it?",
+  ];
+  return { questions: pool.filter((q) => !asked.includes(q.toLowerCase()) && !answered.includes(q.toLowerCase())).slice(0, 3) };
+}
+
+/**
+ * Coach Q&A rephrase fixture: tidies the user's answer. `__rephraseclaim__` adds an invented number,
+ * which the server must flag.
+ * @param {string} all
+ * @returns {object} a `story-rephrase` value
+ */
+export function rephraseMockFrom(all) {
+  const answer = sentences(fenced(all, "user_answer")).map(sentence).join(" ") || "I did the work.";
+  const text = all.includes("__rephraseclaim__") ? `${answer} It saved 25 hours a week.` : `In short: ${answer}`;
+  return { text, why: "Clearer sentences and a short opening." };
 }

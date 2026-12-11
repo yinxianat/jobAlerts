@@ -295,13 +295,60 @@ describe("prompt modules and schema", () => {
       suggestedTags: ["ownership", "made_up", "ownership", "debugging"],
       changes: Array.from({ length: 20 }, () => ({ before: "b", after: "a", why: "w".repeat(500) })),
       questions: ["q1", "q2", "q3", "q4"],
+      review: { strengths: ["s1", "s2", "s3", "s4", ""], gaps: ["g".repeat(400)] },
+      textSuggestions: Array.from({ length: 6 }, (_, i) => ({ part: "result", text: i ? `Add ___ ${i}` : "  ", why: "w" })),
+      interviewQuestions: ["a", "b", "c", "d"],
+      relatedTopics: ["x", ""],
     });
     expect(v.ok).toBe(true);
+    // Coach v2 caps (2026-12-10).
+    expect(v.value.review.strengths).toEqual(["s1", "s2", "s3"]);
+    expect(v.value.review.gaps[0]).toHaveLength(200);
+    expect(v.value.textSuggestions.map((x) => x.text)).toEqual(["Add ___ 1", "Add ___ 2", "Add ___ 3"]);
+    expect(v.value.interviewQuestions).toHaveLength(3);
+    expect(v.value.relatedTopics).toEqual(["x"]);
+    expect(polishSchema.validate({ ...v.value, textSuggestions: [{ part: "title", text: "t", why: "w" }] }).ok).toBe(false);
     expect(v.value.suggestedTags).toEqual(["ownership", "debugging"]);
     expect(v.value.changes).toHaveLength(12);
     expect(v.value.changes[0].why).toHaveLength(200);
     expect(v.value.questions).toHaveLength(3);
     expect(v.value.impact).toBeNull();
     expect(polishSchema.validate({ title: "t" }).ok).toBe(false);
+  });
+});
+
+describe("coach v2: notes never plant facts (2026-12-10)", async () => {
+  const { scrubCoachNotes } = await import("#lib/stories/polish.js");
+  const { POLISH_RULES, POLISH_PROMPT_VERSION } = await import("#lib/ai/prompts/story-polish.js");
+  const corpus = ["Our checkout timed out at peak. I added an index and a cache in Postgres."];
+
+  it("blanks invented numbers and names in suggested sentences; keeps the user's own", () => {
+    const d = scrubCoachNotes({
+      textSuggestions: [
+        { part: "result", text: "This cut costs by 30% for the team.", why: "w" },
+        { part: "action", text: "I tuned the Postgres index myself.", why: "w" },
+        { part: "result", text: "As a result, ___ improved.", why: "w" },
+      ],
+      review: { strengths: ["You name the fix: an index and a cache."], gaps: ["You saved 2 hours a week, say so."] },
+      interviewQuestions: ["Tell me about a time you fixed a performance problem."],
+      relatedTopics: ["A time you mentored someone.", "The time you rebuilt billing at Acme Corp."],
+    }, corpus);
+    expect(d.textSuggestions[0].text).toBe("This cut costs by ___ for the team.");
+    expect(d.textSuggestions[1].text).toBe("I tuned the Postgres index myself.");
+    expect(d.textSuggestions[2].text).toBe("As a result, ___ improved.");
+    expect(d.review.strengths).toHaveLength(1);
+    expect(d.review.gaps).toEqual([]);
+    expect(d.relatedTopics).toEqual(["A time you mentored someone."]);
+    expect(d.interviewQuestions).toHaveLength(1);
+  });
+
+  it("an old stored draft without coach notes still scrubs to empty lists", () => {
+    const d = scrubCoachNotes({}, corpus);
+    expect(d).toMatchObject({ textSuggestions: [], review: { strengths: [], gaps: [] }, relatedTopics: [], interviewQuestions: [] });
+  });
+
+  it("the prompt asks for review, blanks, interview questions and topics, and never to fill a blank", () => {
+    expect(POLISH_PROMPT_VERSION).toBe(3); // 3: saved coach answers (answer_n blocks)
+    for (const k of ["`review`", "`textSuggestions`", "`interviewQuestions`", "`relatedTopics`", "Never fill a blank yourself", "still contains ___", "`answer_n` blocks"]) expect(POLISH_RULES).toContain(k);
   });
 });

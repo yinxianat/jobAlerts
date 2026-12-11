@@ -17,6 +17,8 @@ export const FEATURE_CODES = Object.freeze({
   polish_round_limit: { status: 409, message: "This draft has had 6 rounds. Save it or discard it, then start again." },
   polish_unresolved: { status: 409, message: "Resolve each highlighted claim first: keep it or remove it." },
   ai_story_unavailable: { status: 403, message: "AI help isn't available on your account today. An administrator can turn it on." },
+  answer_limit: { status: 409, message: "This story has 30 saved answers, the most allowed. Delete one you no longer need to add another." },
+  coach_daily_limit: { status: 429, message: "You've used today's coach requests. You can continue tomorrow. Your answers are saved." },
   story_limit: { status: 409, message: "You have 300 stories, the most allowed. Delete one you no longer need to add another." },
   generic_page_limit: { status: 409, message: "Accounts without AI can watch up to 5 general careers pages. Remove one, or ask the administrator to turn on AI for your account." },
   source_limit: { status: 409, message: "You're watching the most hiring pages allowed for one company (10). Remove one to add another." },

@@ -189,6 +189,7 @@ model User {
   matches        JobMatch[]
   flagDismissals FlagDismissal[]
   stories        Story[]
+  storyAnswers   StoryAnswer[]
   feedPreference FeedPreference?
   feedDays       FeedDay[]
   feedQuestions  FeedQuestion[]
@@ -651,11 +652,31 @@ model Story {
   aiPolishedAt     DateTime?
   questionText     String? // set when saved from the Daily Questions feed (DQ-3); then originalText may be empty
   sourceQuestionId String?
+  coachQuestions   Json? // coach Q&A (2026-12-10): follow-up questions waiting for an answer, ≤ 6 strings
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
   user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  answers          StoryAnswer[]
 
   @@index([userId, updatedAt])
+}
+
+// Coach Q&A (owner request 2026-12-10): the user's answers to the coach's follow-up questions. They count as
+// the user's own words (the polish draft uses them; the fact checks accept them). Private per user.
+model StoryAnswer {
+  id             String   @id @default(cuid())
+  storyId        String
+  userId         String
+  question       String
+  answer         String // what the user saved: their words, or a rephrase they accepted and possibly edited
+  originalAnswer String? // their own words, kept when they saved a rephrase
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  story          Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([storyId, createdAt])
+  @@index([userId])
 }
 
 // Daily Questions feed (TEAM-BRIEF "DAILY QUESTIONS FEED BRIEF", owner request 2026-12-08). Private per user.

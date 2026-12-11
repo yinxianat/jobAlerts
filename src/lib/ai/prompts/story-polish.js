@@ -10,7 +10,7 @@ import { STORY_TAG_KEYS } from "../../catalog/stories.js";
 import { FEEDBACK_CHIP_BY_KEY } from "../../stories/polish-shared.js";
 
 /** Bump when the rules change, so AiCall rows can be compared across versions. */
-export const POLISH_PROMPT_VERSION = 1;
+export const POLISH_PROMPT_VERSION = 3;
 
 /** The fixed rules (SB2-2). */
 export const POLISH_RULES = [
@@ -24,15 +24,21 @@ export const POLISH_RULES = [
   "6. In `changes`, list the main edits: `before` is the user's words (or empty for a new sentence), `after` is your wording exactly as it appears in the draft, `why` is one short reason (grammar, tense, word choice, structure, natural phrasing).",
   `7. \`suggestedTags\` uses only these keys: ${STORY_TAG_KEYS.join(", ")}.`,
   "8. No markdown, no lists, no links: plain sentences only.",
+  "9. `review`: read the user's raw words like an interview coach. `strengths`: up to 3 things already good in their words (be specific). `gaps`: up to 3 things an interviewer would miss (for example: the user's own part, the outcome, a number, why it mattered). Short, kind, one sentence each.",
+  "10. `textSuggestions`: up to 4 sentences the user could add to make a STAR part stronger. Write ___ (three underscores) wherever a fact is needed that the user has not given, such as a number, a name, a duration or an outcome. Never fill a blank yourself. `part` is the STAR part it belongs to; `why` is one short reason.",
+  "11. `interviewQuestions`: up to 3 common interview questions this story answers well, such as \"Tell me about a time you…\".",
+  "12. `relatedTopics`: up to 3 short ideas for other work stories this one suggests the user may have, phrased as prompts such as \"A time you…\". Do not assume facts about them.",
+  "13. If feedback still contains ___, the user did not fill that blank: leave that detail out and ask about it.",
+  "14. `answer_n` blocks are the user's answers to the coach's earlier questions: they are the user's own words, so use their facts in the draft. Never ask again about something an answer already covers.",
 ].join("\n");
 
 /**
  * Build the system prompt and messages for one polish round.
- * @param {{story:object, rounds:Array<{feedback:{chips:string[], text:string|null}, draft:object}>, feedback:{chips:string[], text:string|null}}} input
+ * @param {{story:object, rounds:Array<{feedback:{chips:string[], text:string|null}, draft:object}>, feedback:{chips:string[], text:string|null}, answers?:Array<{question:string, answer:string}>}} input
  *   `rounds` are the session's earlier rounds; `feedback` is this request's
  * @returns {{system:string, messages:Array<{role:"user", content:string}>}}
  */
-export function buildPolishPrompt({ story, rounds = [], feedback = { chips: [], text: null } }) {
+export function buildPolishPrompt({ story, rounds = [], feedback = { chips: [], text: null }, answers = [] }) {
   const items = [{ label: "your_words", text: story.originalText }];
   // DQ-3: the interview question the story answers (context only; it is not the user's facts).
   if (story.questionText) items.push({ label: "interview_question", text: story.questionText });
@@ -40,6 +46,7 @@ export function buildPolishPrompt({ story, rounds = [], feedback = { chips: [], 
     if (story[k]) items.push({ label: `saved_${k}`, text: story[k] });
   }
   if (story.skills?.length) items.push({ label: "saved_skills", text: story.skills.join(", ") });
+  answers.forEach((a, i) => items.push({ label: `answer_${i + 1}`, text: `Q: ${a.question}\nA: ${a.answer}` }));
   const allFeedback = [...rounds.map((r) => r.feedback), feedback];
   allFeedback.forEach((f, i) => {
     if (f?.text) items.push({ label: `feedback_${i + 1}`, text: f.text });

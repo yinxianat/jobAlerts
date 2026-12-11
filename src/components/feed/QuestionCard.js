@@ -7,6 +7,7 @@
  */
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { api } from "#lib/client/api.js";
 import { QUESTION_KIND_LABEL, storyTagLabel } from "#lib/catalog/stories.js";
 import { AI_EXAMPLE_LABEL, FEED_ITEM_STATUS_VIEW, FEED_LEVEL_LABEL, FEED_LIMITS, LIBRARY_LABEL } from "#lib/catalog/feed.js";
@@ -17,6 +18,7 @@ import { TextArea } from "@/components/ui/Field.js";
 import { Badge } from "@/components/ui/Misc.js";
 import { useToast } from "@/components/ui/Toast.js";
 import VoiceInput from "@/components/stories/VoiceInput.js";
+import { useStoryCoachPref } from "@/components/stories/useStoryCoachPref.js";
 import FeedbackRow from "./FeedbackRow.js";
 
 function Collapsible({ summary, children, testId }) {
@@ -38,6 +40,8 @@ function Collapsible({ summary, children, testId }) {
  */
 export default function QuestionCard({ question: q, onChange, showDate = false }) {
   const { toast } = useToast();
+  const router = useRouter();
+  const coach = useStoryCoachPref();
   const [mode, setMode] = useState(null); // null | "answer" | "feedback"
   const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState(null); // "save" | "later" | "dismiss" | "undo"
@@ -76,7 +80,10 @@ export default function QuestionCard({ question: q, onChange, showDate = false }
       onChange(r.question);
       setMode(null);
       setAnswer("");
-      toast({ message: withAnswer ? "Your answer is saved in your Story Bank." : "Saved to your Story Bank. Answer it when you're ready.", tone: "success" });
+      // With the AI story coach on (the default), offer it right away; the feed stays put so you can keep going.
+      const storyId = r.question?.storyId;
+      const coachAction = withAnswer && storyId && coach.auto ? { label: "Polish with AI coach", onClick: () => router.push(`/stories/${encodeURIComponent(storyId)}?polish=1`) } : undefined;
+      toast({ message: withAnswer ? "Your answer is saved in your Story Bank." : "Saved to your Story Bank. Answer it when you're ready.", tone: "success", ...(coachAction ? { action: coachAction, duration: 8000 } : {}) });
     });
 
   const setStatus = (next) =>

@@ -59,6 +59,8 @@ export function formatStory(s, n) {
       : block("Your story (your own words)", s.originalText)),
     ...STAR_FIELDS.flatMap((f) => block(STAR_HEADING[f], s[f])),
     ...block("Impact", s.impact),
+    // Coach Q&A (2026-12-10): the user's saved answers to the coach's follow-up questions.
+    ...((s.answers ?? []).length ? ["Coach questions and your answers", ...s.answers.flatMap((a) => [`Q: ${a.question}`, `A: ${a.answer}`, ""])] : []),
   ];
   return lines.join("\n");
 }

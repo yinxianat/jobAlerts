@@ -4,7 +4,8 @@
  * words. "Need an idea?" shows one random prompt with [Use this] and [Another]; using a prompt
  * shows it above the textarea and sets its tag. A failed save keeps the text and shows the
  * error with a way out. The session-expired case doesn't auto-redirect, so typed text isn't lost.
- * v2 (SB2-1, SB2-5): voice input, and after a save, "Make it a story with AI" for users with AI budget.
+ * v2 (SB2-1, SB2-5): voice input. With AI budget, the "AI story coach" switch is on by default: saving opens
+ * the story with the coach drafting. With the switch off, the toast still offers "Make it a story with AI".
  */
 import { forwardRef, useImperativeHandle, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -13,11 +14,11 @@ import { randomPrompt, storyTagLabel } from "#lib/catalog/stories.js";
 import { STORY_LIMITS, validateStoryCreate } from "#lib/stories/validate.js";
 import Button, { IconButton } from "@/components/ui/Button.js";
 import ErrorAlert from "@/components/ui/ErrorAlert.js";
-import { TextArea } from "@/components/ui/Field.js";
+import { TextArea, Toggle } from "@/components/ui/Field.js";
 import { Badge } from "@/components/ui/Misc.js";
 import { useToast } from "@/components/ui/Toast.js";
-import { useUser } from "@/components/app/UserContext.js";
 import VoiceInput from "./VoiceInput.js";
+import { useStoryCoachPref } from "./useStoryCoachPref.js";
 
 const COUNTER_FROM = STORY_LIMITS.text - 500;
 
@@ -28,8 +29,8 @@ const COUNTER_FROM = STORY_LIMITS.text - 500;
 const QuickCapture = forwardRef(function QuickCapture({ prompt, onPromptChange, onSaved }, ref) {
   const router = useRouter();
   const { toast } = useToast();
-  const { aiUsage } = useUser();
-  const canPolish = Number(aiUsage?.budgetCents) > 0;
+  const coach = useStoryCoachPref();
+  const canPolish = coach.available;
   const textRef = useRef(null);
   const [text, setText] = useState("");
   const [idea, setIdea] = useState(null);
@@ -42,7 +43,7 @@ const QuickCapture = forwardRef(function QuickCapture({ prompt, onPromptChange, 
   async function save(e) {
     e?.preventDefault();
     if (saving) return;
-    const body = { originalText: text, ...(prompt ? { promptKey: prompt.key, tags: [prompt.tag], questionKinds: [prompt.kind] } : {}) };
+    const body = { originalText: text, ...(prompt?.key ? { promptKey: prompt.key, tags: [prompt.tag], questionKinds: [prompt.kind] } : {}) };
     const v = validateStoryCreate(body);
     if (!v.ok) {
       setFieldError(v.message);
@@ -59,13 +60,18 @@ const QuickCapture = forwardRef(function QuickCapture({ prompt, onPromptChange, 
       onPromptChange(null);
       const id = res?.story?.id;
       const open = (q) => router.push(`/stories/${encodeURIComponent(id)}${q}`);
+      onSaved(res?.story);
+      if (id && coach.auto) {
+        toast({ message: "Saved ✓ The AI story coach is drafting a STAR version.", tone: "success" });
+        open("?polish=1");
+        return;
+      }
       toast({
         message: "Saved ✓",
         tone: "success",
         duration: canPolish ? 8000 : 5000,
         action: id ? (canPolish ? { label: "Make it a story with AI", onClick: () => open("?polish=1") } : { label: "Shape it", onClick: () => open("") }) : undefined,
       });
-      onSaved(res?.story);
     } catch (err) {
       if (err.field === "originalText") setFieldError(err.message || "Check your story and try again.");
       else setError(err);
@@ -90,9 +96,11 @@ const QuickCapture = forwardRef(function QuickCapture({ prompt, onPromptChange, 
           <div className="mb-3 flex items-start gap-2 rounded-sm bg-accent-soft p-3" data-testid="active-prompt">
             <div className="min-w-0 flex-1">
               <p className="font-semibold break-anywhere">{prompt.text}</p>
-              <div className="mt-1">
-                <Badge tone="neutral">{storyTagLabel(prompt.tag)}</Badge>
-              </div>
+              {prompt.tag ? (
+                <div className="mt-1">
+                  <Badge tone="neutral">{storyTagLabel(prompt.tag)}</Badge>
+                </div>
+              ) : null}
             </div>
             <IconButton icon="x" label="Don't use this prompt" onClick={() => onPromptChange(null)} />
           </div>
@@ -123,6 +131,15 @@ const QuickCapture = forwardRef(function QuickCapture({ prompt, onPromptChange, 
             onTypeInstead={() => textRef.current?.focus()}
           />
         </div>
+        {canPolish ? (
+          <Toggle
+            className="mt-3"
+            label="AI story coach"
+            helper={coach.on ? "After you save, the coach drafts a STAR version for you to review. Your words are kept." : "Off: your story is saved as you wrote it. You can still ask the coach later."}
+            checked={coach.on}
+            onChange={coach.setOn}
+          />
+        ) : null}
         {error ? <ErrorAlert error={error} context="save" onRetry={save} onDismiss={() => setError(null)} compact className="mt-3" /> : null}
         <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-center">
           <Button type="submit" loading={saving} loadingLabel="Saving…" className="w-full sm:w-auto">

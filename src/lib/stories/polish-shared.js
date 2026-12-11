@@ -21,7 +21,16 @@ export const JUDGE_MIN_MS = 3_000;
 /** Free-text feedback cap (SB2-2). */
 export const FEEDBACK_TEXT_MAX = 2000;
 /** Output caps enforced server-side by the schema validator (SB2-4). */
-export const POLISH_CAPS = Object.freeze({ title: 120, star: 3000, impact: 300, changes: 12, changeText: 600, why: 200, questions: 3, question: 200, tags: 10, claims: 12, claim: 200 });
+export const POLISH_CAPS = Object.freeze({
+  title: 120, star: 3000, impact: 300, changes: 12, changeText: 600, why: 200, questions: 3, question: 200, tags: 10, claims: 12, claim: 200,
+  // Coach v2 (2026-12-10): the coach's read of the raw story, sentences to add, and topics.
+  reviewItems: 3, reviewItem: 200, suggestions: 4, suggestion: 300, topics: 3, topic: 160,
+});
+
+/** STAR parts a suggested sentence can belong to. */
+export const SUGGESTION_PARTS = Object.freeze(["situation", "task", "action", "result", "impact"]);
+/** The blank the coach writes where only the user knows the fact. */
+export const BLANK = "___";
 
 /** AiCall feature strings for Story Bank calls. The daily limit counts `polish`. */
 export const STORY_AI_FEATURES = Object.freeze({ polish: "story.polish", judge: "story.judge" });

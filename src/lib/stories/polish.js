@@ -28,7 +28,7 @@ import { buildPolishPrompt } from "../ai/prompts/story-polish.js";
 import { buildJudgePrompt, storyJudgeSchema } from "../ai/prompts/story-judge.js";
 import { extractNewClaims, mergeClaims, removeClaimFrom } from "./claims.js";
 import {
-  DRAFT_FIELDS, JUDGE_MAX_MS, readSession, roundIndex, sessionView, SESSION_ROUNDS_STORED, JUDGE_MIN_MS, POLISH_BUDGET_MS, POLISH_CAPS, POLISH_DAILY_LIMIT, POLISH_DRAFT_MS, POLISH_MAX_ROUNDS, STORY_AI_FEATURES,
+  BLANK, DRAFT_FIELDS, JUDGE_MAX_MS, readSession, roundIndex, sessionView, SESSION_ROUNDS_STORED, JUDGE_MIN_MS, POLISH_BUDGET_MS, POLISH_CAPS, POLISH_DAILY_LIMIT, POLISH_DRAFT_MS, POLISH_MAX_ROUNDS, STORY_AI_FEATURES,
 } from "./polish-shared.js";
 import { STORY_LIMITS } from "./validate.js";
 import { storyView } from "./service.js";
@@ -49,16 +49,41 @@ async function ownStory(userId, id, db = prisma) {
  * @param {object} story
  * @param {Array<{feedback?:{text?:string|null}}>} rounds earlier rounds
  * @param {{text?:string|null}} [feedback] this request's
+ * @param {Array<{answer:string}>} [answers] the story's saved coach answers
  * @returns {Array<{label:string, text:string}>}
  */
-export function userCorpus(story, rounds, feedback) {
+export function userCorpus(story, rounds, feedback, answers = []) {
   const parts = [{ label: "your_words", text: story.originalText }];
+  // Coach Q&A (2026-12-10): saved answers are the user's own words. The questions are AI-written, so they are not.
+  answers.forEach((a, i) => parts.push({ label: `answer_${i + 1}`, text: a.answer }));
   for (const k of ["title", "situation", "task", "action", "result", "impact", "workplace", "roleAtTime"]) if (story[k]) parts.push({ label: k, text: story[k] });
   if (story.skills?.length) parts.push({ label: "skills", text: story.skills.join(", ") });
   [...rounds.map((r) => r.feedback), feedback].forEach((f, i) => {
     if (f?.text) parts.push({ label: `feedback_${i + 1}`, text: f.text });
   });
   return parts;
+}
+
+/**
+ * Coach v2 (2026-12-10): suggestions and topics are never saved into the story, but they must not plant
+ * facts either. Any number or name in a suggested sentence that the user didn't write becomes a blank
+ * (___), and a strength, gap or topic that states such a fact is dropped. Mutates and returns `draft`.
+ * @param {object} draft a validated story-polish value
+ * @param {string[]} corpusParts everything the user supplied
+ * @returns {object}
+ */
+export function scrubCoachNotes(draft, corpusParts) {
+  const claimsIn = (s) => extractNewClaims(s, corpusParts);
+  const clean = (list) => (list ?? []).filter((s) => claimsIn(s).length === 0);
+  draft.textSuggestions = (draft.textSuggestions ?? []).map((s) => {
+    let out = s.text;
+    for (const c of claimsIn(s.text)) out = out.split(c.text).join(BLANK);
+    return { ...s, text: out };
+  });
+  draft.review = { strengths: clean(draft.review?.strengths), gaps: clean(draft.review?.gaps) };
+  draft.relatedTopics = clean(draft.relatedTopics);
+  draft.interviewQuestions = draft.interviewQuestions ?? [];
+  return draft;
 }
 
 /** @param {object} draft @returns {string} the draft's text fields joined */
@@ -84,7 +109,8 @@ export function storyAiAvailable(user) {
   return aiBackend() !== "none" && userBudgetCents(user) > 0;
 }
 
-function aiFailure(err) {
+/** Map an AiError to the FeatureError the story routes return (also used by answers.js). */
+export function aiFailure(err) {
   if (!(err instanceof AiError)) return err;
   if (err.kind === "BUDGET") {
     return err.code === "ai_busy"
@@ -141,9 +167,10 @@ export async function polishStory(user, storyId, feedback, { signal } = {}) {
   }
 
   const deadlineAt = startedAt + POLISH_BUDGET_MS;
+  const answers = await prisma.storyAnswer.findMany({ where: { storyId: story.id, userId: user.id }, orderBy: { createdAt: "asc" }, select: { question: true, answer: true } });
   let draft;
   try {
-    const prompt = buildPolishPrompt({ story, rounds, feedback });
+    const prompt = buildPolishPrompt({ story, rounds, feedback, answers });
     const res = await runText({
       tier: "strong", feature: STORY_AI_FEATURES.polish, userId: user.id, ...prompt, maxTokens: 4000, effort: "medium",
       outputSchema: polishSchema, deadlineAt: Math.min(deadlineAt, startedAt + POLISH_DRAFT_MS), signal,
@@ -154,7 +181,8 @@ export async function polishStory(user, storyId, feedback, { signal } = {}) {
   }
   if (!draft.title) draft.title = story.title;
 
-  const corpus = userCorpus(story, rounds, feedback);
+  const corpus = userCorpus(story, rounds, feedback, answers);
+  scrubCoachNotes(draft, corpus.map((p) => p.text));
   const text = draftText(draft);
   const rules = extractNewClaims(text, corpus.map((p) => p.text));
   const judge = await runJudge({ userId: user.id, corpus, text, deadlineAt, signal });

@@ -240,5 +240,5 @@ export async function deleteStory(userId, id) {
  * @returns {Promise<object[]>}
  */
 export async function allStoriesForExport(userId) {
-  return prisma.story.findMany({ where: { userId }, orderBy: ORDER });
+  return prisma.story.findMany({ where: { userId }, orderBy: ORDER, include: { answers: { orderBy: { createdAt: "asc" }, select: { question: true, answer: true } } } });
 }

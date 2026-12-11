@@ -14,6 +14,7 @@ import ErrorAlert from "@/components/ui/ErrorAlert.js";
 import { useToast } from "@/components/ui/Toast.js";
 import { useUser } from "@/components/app/UserContext.js";
 import PolishPanel from "./PolishPanel.js";
+import StoryQA from "./StoryQA.js";
 
 const SLOW_AFTER_MS = 30_000;
 
@@ -112,27 +113,46 @@ export default function StoryCoach({ storyId, story, dirty, onStoryReplaced, aut
     </p>
   ) : null;
 
+  const lastRound = session?.rounds?.at(-1);
+  // Coach Q&A (2026-12-10): follow-up questions, answers and rephrasing, below the coach.
+  const qa = noBudget ? null : (
+    <StoryQA
+      storyId={storyId}
+      canAi={!noBudget}
+      draftQuestions={lastRound?.draft?.questions ?? []}
+      draftAt={lastRound?.createdAt ?? story.aiPolishedAt ?? null}
+      busy={busy}
+      dirty={dirty}
+      noAnswer={noAnswer}
+      onUseAnswers={() => polish(null)}
+    />
+  );
+
   if (session) {
     return (
-      <PolishPanel
-        key={session.round}
-        session={session}
-        originalText={story.originalText}
-        busy={busy}
-        error={error}
-        onRetry={() => polish(lastFeedback)}
-        onRedraft={polish}
-        onSave={save}
-        onDiscard={discard}
-        saving={saving}
-        saveError={saveError}
-        onDismissSaveError={() => setSaveError(null)}
-        unlimited={Boolean(user?.isAdmin)}
-      />
+      <>
+        <PolishPanel
+          key={session.round}
+          session={session}
+          originalText={story.originalText}
+          busy={busy}
+          error={error}
+          onRetry={() => polish(lastFeedback)}
+          onRedraft={polish}
+          onSave={save}
+          onDiscard={discard}
+          saving={saving}
+          saveError={saveError}
+          onDismissSaveError={() => setSaveError(null)}
+          unlimited={Boolean(user?.isAdmin)}
+        />
+        {qa}
+      </>
     );
   }
 
   return (
+    <>
     <section aria-labelledby="coach-title" className="rounded-md border border-border bg-surface p-4" data-testid="story-coach">
       <h2 id="coach-title" className="text-[17px] font-semibold">AI story coach</h2>
       {noBudget ? (
@@ -156,5 +176,7 @@ export default function StoryCoach({ storyId, story, dirty, onStoryReplaced, aut
         </Alert>
       ) : null}
     </section>
+    {qa}
+    </>
   );
 }

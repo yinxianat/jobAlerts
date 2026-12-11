@@ -72,7 +72,8 @@ export default function StoriesList({ initial }) {
     status: initial.status === "DRAFT" || initial.status === "READY" ? initial.status : "",
   }));
   const [search, setSearch] = useState(filters.q);
-  const [prompt, setPrompt] = useState(null);
+  // A topic from the coach's "Other stories to write" is a free-text prompt: no catalog key or tag.
+  const [prompt, setPrompt] = useState(() => (initial.topic ? { key: null, text: initial.topic, tag: null, kind: null } : null));
   const [extra, setExtra] = useState({ stories: [], cursor: null, loading: false, error: null });
   const [pinBusy, setPinBusy] = useState(null);
   const [exporting, setExporting] = useState(false);
