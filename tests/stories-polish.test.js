@@ -150,7 +150,7 @@ describe("polish rounds", () => {
     expect((await polish(other, await story(other, "Mine."))).status).toBe(200);
   });
 
-  it("budget $0 → 403 ai_story_unavailable before any AI call; so is a server with no AI backend", async () => {
+  it("budget $0 → 403 ai_story_unavailable before any AI call; a server with no AI key → 503 ai_not_configured", async () => {
     const zero = await aiUser({ aiDailyBudgetCents: 0 });
     const id = await story(zero, "Note.");
     expect(await polish(zero, id)).toMatchObject({ status: 403, body: { error: "ai_story_unavailable" } });
@@ -158,7 +158,8 @@ describe("polish rounds", () => {
     const id2 = await story(u, "Note.");
     delete process.env.AI_MOCK;
     delete process.env.ANTHROPIC_API_KEY;
-    expect((await polish(u, id2)).body.error).toBe("ai_story_unavailable");
+    // 2026-12-10: no AI key is a server setup problem, not the account's, so it gets its own code and message.
+    expect(await polish(u, id2)).toMatchObject({ status: 503, body: { error: "ai_not_configured" } });
     expect(await prisma.aiCall.count()).toBe(0);
   });
 

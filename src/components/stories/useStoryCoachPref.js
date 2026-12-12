@@ -12,7 +12,7 @@ import { useUser } from "@/components/app/UserContext.js";
 export function useStoryCoachPref() {
   const { aiUsage } = useUser();
   const [value, setValue] = useStoredState("cp.storyCoach", "on");
-  const available = Number(aiUsage?.budgetCents) > 0;
+  const available = Number(aiUsage?.budgetCents) > 0 && aiUsage?.configured !== false;
   const on = value !== "off";
   return { available, on, setOn: (v) => setValue(v ? "on" : "off"), auto: available && on };
 }

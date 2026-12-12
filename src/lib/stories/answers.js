@@ -18,12 +18,11 @@ import { limitsApply } from "../auth/limit-policy.js";
 import { startOfLocalDay, secondsUntilLocalMidnight } from "../time.js";
 import { buildQuestionsPrompt, buildRephrasePrompt, storyQuestionsSchema, storyRephraseSchema } from "../ai/prompts/story-coach-qa.js";
 import { extractNewClaims } from "./claims.js";
-import { aiFailure, storyAiAvailable } from "./polish.js";
+import { aiFailure, assertStoryAi } from "./polish.js";
 import { readSession } from "./polish-shared.js";
 import { ANSWER_LIMITS, QA_AI_FEATURES, QA_DAILY_LIMITS, questionKey } from "./answers-shared.js";
 
 const NO_STORY = "That story isn't in your Story Bank.";
-const UNAVAILABLE = "AI help isn't available on your account today. An administrator can turn it on.";
 
 /** @param {object} a @returns {object} API shape */
 export function answerView(a) {
@@ -112,7 +111,7 @@ export async function deleteAnswer(userId, storyId, answerId) {
 }
 
 async function enforceDaily(user, kind) {
-  if (!storyAiAvailable(user)) throw new FeatureError(403, "ai_story_unavailable", UNAVAILABLE);
+  assertStoryAi(user);
   if (!limitsApply(user)) return;
   const used = await prisma.aiCall.count({ where: { userId: user.id, feature: QA_AI_FEATURES[kind], createdAt: { gte: startOfLocalDay() }, outcome: { not: "budget_blocked" } } });
   if (used >= QA_DAILY_LIMITS[kind]) {

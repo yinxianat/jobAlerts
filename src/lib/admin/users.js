@@ -36,6 +36,9 @@ export async function updateUserAsAdmin({ targetId, actorId, role, status, aiDai
       if (role !== undefined && role !== target.role) data.role = role;
       if (status !== undefined && status !== target.status) data.status = status;
       if (aiDailyBudgetCents !== undefined && aiDailyBudgetCents !== target.aiDailyBudgetCents) data.aiDailyBudgetCents = aiDailyBudgetCents;
+      // Made admin: a self-registered account's $0 starting budget gives way to the admin default, unless this
+      // same request sets a budget (2026-12-10).
+      if (data.role === "ADMIN" && aiDailyBudgetCents === undefined && target.selfRegistered && target.aiDailyBudgetCents === 0) data.aiDailyBudgetCents = null;
       if (Object.keys(data).length === 0) return target;
       const updated = await tx.user.update({ where: { id: targetId }, data });
       if (data.status === "DISABLED") await revokeAllSessions(targetId, { tx });

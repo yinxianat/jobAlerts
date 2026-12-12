@@ -22,6 +22,8 @@ test.describe("Admin", () => {
       await page.waitForTimeout(300);
     }
     await page.getByRole("tab", { name: "Sources" }).click();
+    // Search reaches the server, so a source past the first 500 is still found (fix 2026-12-10).
+    await page.getByLabel("Search by company").fill(b.key);
     await expect(page.getByText(b.key).first()).toBeVisible();
     await page.getByRole("tab", { name: "Check runs" }).click();
     await expect(page.getByText(/Manual|MANUAL|Scheduled|SCHEDULED/).first()).toBeVisible();

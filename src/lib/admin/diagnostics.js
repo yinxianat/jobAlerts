@@ -107,7 +107,7 @@ export function getConfigFindings() {
       "Remove AI_MOCK, SOURCE_FETCH_ALLOWLIST and DEV_EMAIL_LINKS from the service, use an https BASE_URL and NODE_ENV=production, then redeploy.");
   }
   const backend = aiBackend();
-  if (backend === "none") add("no_ai_key", "low", "AI features can't run. Phase 1a has none, so nothing is broken yet.", "Set ANTHROPIC_API_KEY on both services.");
+  if (backend === "none") add("no_ai_key", "high", "AI features can't run: the story coach, company research, AI matching and daily questions are off.", "Set ANTHROPIC_API_KEY on both Railway services (web and worker), then redeploy.");
   if (backend === "mock") add("mock_ai_active", "low", "AI_MOCK=1: AI answers are deterministic test text.", "Unset AI_MOCK to use the real API. (The mock can't run in production.)");
   const invalidBudgets = budgetSettings().invalid;
   if (invalidBudgets.length > 0) {

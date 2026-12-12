@@ -35,7 +35,9 @@ export default function StoryCoach({ storyId, story, dirty, onStoryReplaced, aut
   const [saveError, setSaveError] = useState(null);
   const [undoing, setUndoing] = useState(false);
   const started = useRef(false);
-  const noBudget = aiUsage && Number(aiUsage.budgetCents) === 0;
+  // No AI key on the server counts as "can't run" too, but gets its own message (2026-12-10).
+  const notConfigured = aiUsage?.configured === false;
+  const noBudget = Boolean(aiUsage && (Number(aiUsage.budgetCents) === 0 || notConfigured));
   const hasStar = ["situation", "task", "action", "result"].some((k) => story[k]);
   // DQ-3: a question saved without an answer can't be polished (the server refuses it too).
   const noAnswer = !String(story.originalText ?? "").trim();
@@ -156,7 +158,15 @@ export default function StoryCoach({ storyId, story, dirty, onStoryReplaced, aut
     <section aria-labelledby="coach-title" className="rounded-md border border-border bg-surface p-4" data-testid="story-coach">
       <h2 id="coach-title" className="text-[17px] font-semibold">AI story coach</h2>
       {noBudget ? (
-        <p className="mt-1 text-[15px] text-muted">AI help isn&apos;t available on your account today. An administrator can turn it on.</p>
+        <p className="mt-1 text-[15px] text-muted" data-testid="coach-unavailable">
+          {notConfigured
+            ? user?.isAdmin
+              ? "AI isn't set up on this server yet. Add ANTHROPIC_API_KEY to both Railway services (web and worker), then redeploy."
+              : "AI isn't set up on this server yet. The administrator needs to add the Anthropic API key."
+            : user?.isAdmin
+              ? "Your AI budget is $0 a day. Open Admin → Users and set your budget, or clear it to use the admin default."
+              : "AI help isn't available on your account today. An administrator can turn it on."}
+        </p>
       ) : (
         <>
           <p className="mt-1 text-[15px] text-muted">The AI shapes your words into a STAR story. It doesn&apos;t add facts, and it flags anything that isn&apos;t in your words. Your original words are always kept.</p>

@@ -7,7 +7,7 @@
  * the redacted error detail, the HTTP status, the last 5 checks and a link to
  * each check's run.
  */
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, isMissingRoute } from "#lib/client/api.js";
 import { useNow } from "#lib/client/hooks.js";
 import { formatCheckedAt, safeHref } from "#lib/client/format.js";
@@ -191,11 +191,18 @@ function SourceDetail({ id, fallback, go, onBack }) {
 
 export default function Sources({ registerRefresh, params = {}, go }) {
   const now = useNow();
-  const { status, data, error, refresh, updatedAt } = useAdminData("/api/admin/sources");
-  useRegister(registerRefresh, refresh, updatedAt);
   const [st, setSt] = useState("");
   const [pf, setPf] = useState("");
   const [q, setQ] = useState(params.q || "");
+  // The list holds at most 500 sources (failing first), so a search must go to the server, or a healthy
+  // source past the first 500 can never be found (fix 2026-12-10). The local filter below keeps typing instant.
+  const [serverQ, setServerQ] = useState((params.q || "").trim());
+  useEffect(() => {
+    const t = setTimeout(() => setServerQ(q.trim().slice(0, 100)), 300);
+    return () => clearTimeout(t);
+  }, [q]);
+  const { status, data, error, refresh, updatedAt } = useAdminData(`/api/admin/sources${serverQ ? `?q=${encodeURIComponent(serverQ)}` : ""}`);
+  useRegister(registerRefresh, refresh, updatedAt);
   const [openId, setOpenId] = useState(params.source || null);
   const pause = usePauseAction(refresh);
   const retry = useRetryAction(refresh);

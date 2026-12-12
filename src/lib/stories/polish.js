@@ -109,6 +109,16 @@ export function storyAiAvailable(user) {
   return aiBackend() !== "none" && userBudgetCents(user) > 0;
 }
 
+/**
+ * Throw the right error when the coach can't run: no AI key on the server (503 `ai_not_configured`, so
+ * nobody is told their account is the problem) or a $0 budget (403 `ai_story_unavailable`).
+ * @param {{role:string, aiDailyBudgetCents:number|null}} user
+ */
+export function assertStoryAi(user) {
+  if (aiBackend() === "none") throw new FeatureError(503, "ai_not_configured");
+  if (userBudgetCents(user) <= 0) throw new FeatureError(403, "ai_story_unavailable", UNAVAILABLE);
+}
+
 /** Map an AiError to the FeatureError the story routes return (also used by answers.js). */
 export function aiFailure(err) {
   if (!(err instanceof AiError)) return err;
@@ -159,7 +169,7 @@ export async function polishStory(user, storyId, feedback, { signal } = {}) {
   const limited = limitsApply(user);
   const total = session?.total ?? 0;
   if (limited && total >= POLISH_MAX_ROUNDS) throw new FeatureError(409, "polish_round_limit", "Save or discard this draft first.");
-  if (!storyAiAvailable(user)) throw new FeatureError(403, "ai_story_unavailable", UNAVAILABLE);
+  assertStoryAi(user);
   if (story.originalText.length > STORY_LIMITS.text) throw new FeatureError(400, "invalid_input", "Shorten your story to 8,000 characters first.", { field: "originalText" });
   if (limited && (await polishRoundsToday(user.id)) >= POLISH_DAILY_LIMIT) {
     const retryAfter = secondsUntilLocalMidnight();

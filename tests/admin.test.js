@@ -111,6 +111,15 @@ describe("zero-admin protection (Brief v1 change 14)", () => {
     expect(await prisma.user.count({ where: { role: "ADMIN", status: "ACTIVE" } })).toBe(1);
   });
 
+  it("making a self-registered user admin drops their $0 starting AI budget, unless the request sets one (2026-12-10)", async () => {
+    const admin = await account("ADMIN");
+    const a = await account();
+    const b = await account();
+    await prisma.user.updateMany({ where: { id: { in: [a.user.id, b.user.id] } }, data: { selfRegistered: true, aiDailyBudgetCents: 0 } });
+    expect((await updateUserAsAdmin({ targetId: a.user.id, actorId: admin.user.id, role: "ADMIN" })).user.aiDailyBudgetCents).toBeNull();
+    expect((await updateUserAsAdmin({ targetId: b.user.id, actorId: admin.user.id, role: "ADMIN", aiDailyBudgetCents: 0 })).user.aiDailyBudgetCents).toBe(0);
+  });
+
   it("disabling revokes sessions, and every change is audited", async () => {
     const admin = await account("ADMIN");
     const victim = await account();

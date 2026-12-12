@@ -135,6 +135,15 @@ describe("follow-up questions", () => {
     expect((await list(u, id)).body.pending).toEqual(skipped.body.pending);
   });
 
+  it("with no AI key on the server, says so (503 ai_not_configured), not that the account lacks AI", async () => {
+    delete process.env.AI_MOCK;
+    delete process.env.ANTHROPIC_API_KEY;
+    const admin = await aiUser({ role: "ADMIN" });
+    const r = await ask(admin, await story(admin));
+    expect(r.status).toBe(503);
+    expect(r.body.error).toBe("ai_not_configured");
+  });
+
   it("needs AI budget (403) and a story with words (400)", async () => {
     const noAi = await makeUser({ aiDailyBudgetCents: 0 });
     expect((await ask(noAi, await story(noAi))).body.error).toBe("ai_story_unavailable");

@@ -184,7 +184,13 @@ export async function verifyEmail({ purpose, data, request }) {
         const updated = await tx.user.update({
           where: { id: user.id },
           // The address just proven becomes the account's mail address.
-          data: { email: record.email, emailVerifiedAt: user.emailVerifiedAt ?? new Date(), ...(promote ? { role: "ADMIN" } : {}) },
+          // A self-registered account starts at an AI budget of $0 (Brief v1 change 32). Promoted to admin, it
+          // drops that starting override and uses the admin default (fix 2026-12-10: the owner's own account was stuck at $0).
+          data: {
+            email: record.email,
+            emailVerifiedAt: user.emailVerifiedAt ?? new Date(),
+            ...(promote ? { role: "ADMIN", ...(user.selfRegistered && user.aiDailyBudgetCents === 0 ? { aiDailyBudgetCents: null } : {}) } : {}),
+          },
         });
         if (promote) {
           await tx.adminAudit.create({ data: { actorId: null, action: "user.role", targetType: "User", targetId: user.id, detailJson: { to: "ADMIN", via: "ADMIN_EMAILS" } } });

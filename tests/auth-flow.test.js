@@ -196,6 +196,15 @@ describe("enumeration safety and purposes (decision 8, SEC-3)", () => {
     const { user } = await fullAccount("boss", "boss@example.com");
     expect(user.isAdmin).toBe(true);
     expect(await prisma.adminAudit.count({ where: { action: "user.role", targetId: user.id } })).toBe(1);
+    // Fix 2026-12-10: the self-registration $0 AI budget is dropped, so the admin default applies.
+    expect((await prisma.user.findUnique({ where: { id: user.id } })).aiDailyBudgetCents).toBeNull();
+  });
+
+  it("a self-registered account that isn't promoted keeps its $0 AI budget (Brief v1 change 32)", async () => {
+    process.env.ADMIN_EMAILS = "boss@example.com";
+    const { user } = await fullAccount("plain", "plain@example.com");
+    expect(user.isAdmin).toBe(false);
+    expect((await prisma.user.findUnique({ where: { id: user.id } })).aiDailyBudgetCents).toBe(0);
   });
 });
 
