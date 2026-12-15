@@ -194,6 +194,8 @@ model User {
   feedDays       FeedDay[]
   feedQuestions  FeedQuestion[]
   feedFeedback   FeedFeedback[]
+  storyPractices StoryPractice[]
+  phraseCards    PhraseCard[]
 }
 
 model Session {
@@ -657,6 +659,7 @@ model Story {
   updatedAt        DateTime  @updatedAt
   user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   answers          StoryAnswer[]
+  practice         StoryPractice?
 
   @@index([userId, updatedAt])
 }
@@ -758,4 +761,46 @@ model FeedFeedback {
   question   FeedQuestion  @relation(fields: [questionId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
+}
+
+// English practice (owner request 2026-12-15, TEAM-BRIEF "ENGLISH PRACTICE BRIEF"). The user's words (any language,
+// e.g. Mandarin) become a simple English version with key phrases, practised on a ladder. Private per user.
+model StoryPractice {
+  storyId   String   @id
+  userId    String
+  helpLang  String // catalog key, e.g. "zh" (src/lib/practice/shared.js HELP_LANGUAGES)
+  source    String // the words the user gave for this version (any language)
+  sentences Json // [{en, help}] ≤ 24
+  phrases   Json // [{en, help, note}] ≤ 12, each found verbatim in the English sentences
+  newClaims String[] // facts in the English the user didn't write (claims extractor)
+  tips       Json     @default("[]") // [≤ 3 strings]
+  generation Int      @default(1) // +1 on every remake; a progress PUT for an older generation is refused
+  progress   Json     @default("{}") // {read|blanks|keywords|free: {best: 0..100, tries}}
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  story     Story    @relation(fields: [storyId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// "My phrases": English phrases the user saved, reviewed help-language → English with SM-2 (AhaReading srs.js).
+model PhraseCard {
+  id           String   @id @default(cuid())
+  userId       String
+  storyId      String? // where it was saved from; not a relation, so deleting the story keeps the phrase
+  en           String // ≤ 120
+  help         String // ≤ 120, the meaning in the help language
+  note         String? // ≤ 200
+  enKey        String // normalised `en`, one card per phrase per user
+  easeFactor   Float    @default(2.5)
+  intervalDays Int      @default(0)
+  repetitions  Int      @default(0)
+  reviewCount  Int      @default(0)
+  nextReviewAt DateTime @default(now())
+  createdAt    DateTime @default(now())
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, enKey])
+  @@index([userId, nextReviewAt])
 }

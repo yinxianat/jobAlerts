@@ -2,7 +2,7 @@
 // detection and permission/error states with a mocked SpeechRecognition, the deterministic claims
 // extractor and claim removal, the draft highlighter, and the request validators.
 import { describe, expect, it, vi } from "vitest";
-import { NO_SPEECH_MS, VOICE_COPY, createVoiceSession, getSpeechRecognition, micPermission, speechLang, stateForError } from "#lib/client/speech.js";
+import { NO_SPEECH_MS, PREVIOUS_END_WAIT_MS, VOICE_COPY, createVoiceSession, getSpeechRecognition, micPermission, speechLang, stateForError } from "#lib/client/speech.js";
 import { extractNewClaims, mergeClaims, removeClaimFrom } from "#lib/stories/claims.js";
 import { highlightSegments } from "#lib/stories/highlight.js";
 import { FEEDBACK_CHIPS, unresolvedCount, validateAcceptRequest, validatePolishRequest } from "#lib/stories/polish-shared.js";
@@ -39,7 +39,7 @@ function session(opts = {}) {
   const timers = [];
   const s = createVoiceSession({
     Ctor: FakeRecognition, lang: "en-GB", onChange: (st) => states.push(st),
-    setTimer: (fn, ms) => (timers.push({ fn, ms }), timers.length), clearTimer: (id) => (timers[id - 1].cleared = true), ...opts,
+    setTimer: (fn, ms) => (timers.push({ fn, ms }), timers.length), clearTimer: (id) => (timers[id - 1].cleared = true), registry: { active: null }, ...opts,
   });
   return { s, states, timers, rec: () => instances.at(-1), last: () => states.at(-1) };
 }
@@ -152,6 +152,144 @@ describe("voice: a listening session with a mocked SpeechRecognition", () => {
     const onChange = vi.fn();
     createVoiceSession({ Ctor: FakeRecognition, onChange, setTimer: () => 1, clearTimer: () => {} }).start();
     expect(onChange.mock.calls.at(-1)[0].status).toBe("error");
+  });
+});
+
+describe("voice: cancel, then speak again (owner bug report 2026-12-15)", () => {
+  /** Recognitions that, like real ones, end a moment after stop()/abort() (the test calls finish()). */
+  function slowRecognition() {
+    const instances = [];
+    class SlowRecognition {
+      constructor() {
+        instances.push(this);
+        this.started = false;
+      }
+      start() {
+        this.started = true;
+      }
+      stop() {
+        this.stopping = true;
+      }
+      abort() {
+        this.stopping = true;
+        this.onerror?.({ error: "aborted" });
+      }
+      finish() {
+        this.onend?.();
+      }
+    }
+    return { SlowRecognition, instances };
+  }
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+  const noTimers = { setTimer: () => 1, clearTimer: () => {} };
+
+  it("a cancelled session never updates the screen again, even when its recognition ends late", () => {
+    const { SlowRecognition, instances } = slowRecognition();
+    const registry = { active: null };
+    const first = vi.fn();
+    const a = createVoiceSession({ Ctor: SlowRecognition, onChange: first, registry, ...noTimers });
+    a.start();
+    instances[0].onstart();
+    a.abort();
+    const calls = first.mock.calls.length;
+    instances[0].finish();
+    expect(first.mock.calls.length).toBe(calls);
+  });
+
+  it("a new session waits for the old recognition to end, then listens", async () => {
+    const { SlowRecognition, instances } = slowRecognition();
+    const registry = { active: null };
+    const a = createVoiceSession({ Ctor: SlowRecognition, onChange: () => {}, registry, ...noTimers });
+    a.start();
+    instances[0].onstart();
+    a.abort(); // cancel in the middle
+    const states = [];
+    const b = createVoiceSession({ Ctor: SlowRecognition, onChange: (s) => states.push(s), registry, ...noTimers });
+    b.start();
+    expect(states.at(-1).status).toBe("starting");
+    expect(instances).toHaveLength(1); // not started on top of the old one
+    instances[0].finish();
+    await flush();
+    expect(instances).toHaveLength(2);
+    expect(instances[1].started).toBe(true);
+    instances[1].onstart();
+    expect(states.at(-1).status).toBe("listening");
+    instances[1].onresult({ resultIndex: 0, results: [Object.assign([{ transcript: "hello again" }], { isFinal: true })] });
+    expect(states.at(-1).text).toBe("hello again");
+  });
+
+  it("starts anyway if the old recognition never reports its end", () => {
+    const { SlowRecognition, instances } = slowRecognition();
+    const registry = { active: null };
+    const timers = [];
+    const opts = { setTimer: (fn, ms) => (timers.push({ fn, ms }), timers.length), clearTimer: () => {} };
+    const a = createVoiceSession({ Ctor: SlowRecognition, onChange: () => {}, registry, ...opts });
+    a.start();
+    a.abort();
+    const b = createVoiceSession({ Ctor: SlowRecognition, onChange: () => {}, registry, ...opts });
+    b.start();
+    timers.find((t) => t.ms === PREVIOUS_END_WAIT_MS).fn();
+    expect(instances).toHaveLength(2);
+    expect(instances[1].started).toBe(true);
+  });
+
+  it("with nothing still running, starts right away inside the tap", () => {
+    const { SlowRecognition, instances } = slowRecognition();
+    const registry = { active: null };
+    const a = createVoiceSession({ Ctor: SlowRecognition, onChange: () => {}, registry, ...noTimers });
+    a.start();
+    a.stop();
+    instances[0].finish();
+    createVoiceSession({ Ctor: SlowRecognition, onChange: () => {}, registry, ...noTimers }).start();
+    expect(instances[1].started).toBe(true);
+  });
+
+  it("a cancel while waiting for the old recognition means the new one never starts", async () => {
+    const { SlowRecognition, instances } = slowRecognition();
+    const registry = { active: null };
+    const a = createVoiceSession({ Ctor: SlowRecognition, onChange: () => {}, registry, ...noTimers });
+    a.start();
+    a.abort();
+    const b = createVoiceSession({ Ctor: SlowRecognition, onChange: () => {}, registry, ...noTimers });
+    b.start();
+    b.abort();
+    instances[0].finish();
+    await flush();
+    expect(instances).toHaveLength(1);
+  });
+
+  it("Stop while still waiting ends the session without starting a new recognition", async () => {
+    const { SlowRecognition, instances } = slowRecognition();
+    const registry = { active: null };
+    const a = createVoiceSession({ Ctor: SlowRecognition, onChange: () => {}, registry, ...noTimers });
+    a.start();
+    a.abort();
+    const states = [];
+    const b = createVoiceSession({ Ctor: SlowRecognition, onChange: (s) => states.push(s), registry, ...noTimers });
+    b.start();
+    b.stop();
+    expect(states.at(-1).status).toBe("done");
+    instances[0].finish();
+    await flush();
+    expect(instances).toHaveLength(1);
+  });
+
+  it("the same session can be cancelled and started again, and the second run listens", async () => {
+    const { SlowRecognition, instances } = slowRecognition();
+    const registry = { active: null };
+    const states = [];
+    const a = createVoiceSession({ Ctor: SlowRecognition, onChange: (s) => states.push(s), registry, ...noTimers });
+    a.start();
+    instances[0].onstart();
+    a.abort();
+    a.start();
+    instances[0].finish();
+    await flush();
+    expect(instances).toHaveLength(2);
+    instances[1].onstart();
+    expect(states.at(-1).status).toBe("listening");
+    instances[1].onresult({ resultIndex: 0, results: [Object.assign([{ transcript: "second try" }], { isFinal: true })] });
+    expect(states.at(-1).text).toBe("second try");
   });
 });
 

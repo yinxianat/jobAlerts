@@ -73,18 +73,35 @@ function join(a, b) {
 }
 
 /**
+ * The page's one recognition (browsers allow one at a time). A new session waits for the previous one to
+ * finish shutting down before it starts its own; starting while the old one is still ending can fail
+ * silently, which left the mic deaf after a cancel (owner bug report 2026-12-15).
+ */
+const pageVoice = { active: null };
+
+/** How long a new session waits for the previous recognition to end before starting anyway. */
+export const PREVIOUS_END_WAIT_MS = 1000;
+
+/**
  * One listening session. States: "starting" → "listening" → "done" (transcript ready to review), or
  * "denied" | "nospeech" | "nodevice" | "error". The transcript so far is always kept.
- * @param {{Ctor:Function, lang?:string, onChange:(s:{status:string, text:string, interim:string}) => void, noSpeechMs?:number, initialText?:string, setTimer?:typeof setTimeout, clearTimer?:typeof clearTimeout}} options
+ * `abort()` is the owner letting go of the session (reset, a new session, unmount): after it the
+ * session never calls `onChange` again, so a late `onend` can't overwrite a newer session's state.
+ * @param {{Ctor:Function, lang?:string, onChange:(s:{status:string, text:string, interim:string}) => void, noSpeechMs?:number, initialText?:string, setTimer?:typeof setTimeout, clearTimer?:typeof clearTimeout, registry?:{active:object|null}}} options
+ *   `registry` tracks the page's active recognition (tests pass their own)
  * @returns {{start:() => void, stop:() => void, abort:() => void, state:() => {status:string, text:string, interim:string}}}
  */
-export function createVoiceSession({ Ctor, lang = "en-US", onChange, noSpeechMs = NO_SPEECH_MS, initialText = "", setTimer = setTimeout, clearTimer = clearTimeout }) {
+export function createVoiceSession({ Ctor, lang = "en-US", onChange, noSpeechMs = NO_SPEECH_MS, initialText = "", setTimer = setTimeout, clearTimer = clearTimeout, registry = pageVoice }) {
   const state = { status: "idle", text: initialText, interim: "" };
   let heard = false;
   let failed = null;
   let timer = null;
   let rec = null;
-  const emit = () => onChange?.({ ...state });
+  let detached = false;
+  let run = 0;
+  const emit = () => {
+    if (!detached) onChange?.({ ...state });
+  };
   const set = (patch) => {
     Object.assign(state, patch);
     emit();
@@ -94,11 +111,17 @@ export function createVoiceSession({ Ctor, lang = "en-US", onChange, noSpeechMs 
     timer = null;
   };
 
-  function start() {
-    heard = false;
-    failed = null;
+  function begin() {
     let ended = false;
+    let release = () => {};
+    const entry = { rec: null, done: new Promise((resolve) => (release = resolve)) };
+    const finish = () => {
+      if (registry.active === entry) registry.active = null;
+      release();
+    };
     rec = new Ctor();
+    entry.rec = rec;
+    registry.active = entry;
     rec.lang = lang;
     rec.continuous = true;
     rec.interimResults = true;
@@ -128,17 +151,19 @@ export function createVoiceSession({ Ctor, lang = "en-US", onChange, noSpeechMs 
       if (ended) return;
       ended = true;
       disarm();
+      finish();
       const text = join(state.text, state.interim);
       set({ status: failed ?? "done", text, interim: "" });
     };
-    set({ status: "starting", interim: "" });
+    const mine = rec;
     timer = setTimer(() => {
       timer = null;
-      if (!heard) {
+      if (!heard && rec === mine) {
         failed = "nospeech";
         try {
-          rec.abort();
+          mine.abort();
         } catch {
+          finish();
           set({ status: "nospeech" });
         }
       }
@@ -147,20 +172,59 @@ export function createVoiceSession({ Ctor, lang = "en-US", onChange, noSpeechMs 
       rec.start();
     } catch {
       disarm();
+      finish();
       set({ status: "error" });
     }
+  }
+
+  function start() {
+    // A reused session lets go of its previous recognition and timer first.
+    disarm();
+    rec = null;
+    heard = false;
+    failed = null;
+    detached = false;
+    run += 1;
+    const myRun = run;
+    set({ status: "starting", interim: "" });
+    const prev = registry.active;
+    if (!prev) return begin(); // the usual case: start inside the tap (Safari needs the user gesture)
+    try {
+      prev.rec?.abort();
+    } catch {
+      // already ended
+    }
+    let waited = null;
+    let fired = false;
+    const go = () => {
+      if (fired) return; // the wait timer and the previous session's end both call this
+      fired = true;
+      if (waited) clearTimer(waited);
+      waited = null;
+      if (!detached && run === myRun) begin();
+    };
+    waited = setTimer(go, PREVIOUS_END_WAIT_MS);
+    prev.done.then(go);
   }
 
   return {
     start,
     stop() {
+      if (!rec) {
+        // Still waiting for the previous recognition to end: nothing was heard yet.
+        detached = false;
+        run += 1;
+        return set({ status: "done", text: join(state.text, state.interim), interim: "" });
+      }
       try {
-        rec?.stop();
+        rec.stop();
       } catch {
         set({ status: "done", text: join(state.text, state.interim), interim: "" });
       }
     },
     abort() {
+      detached = true;
+      run += 1;
       disarm();
       failed = failed ?? "done";
       try {
@@ -171,4 +235,36 @@ export function createVoiceSession({ Ctor, lang = "en-US", onChange, noSpeechMs 
     },
     state: () => ({ ...state }),
   };
+}
+
+/**
+ * Text to speech for "Listen" in English practice (browser speechSynthesis; no audio leaves the browser).
+ * @param {object} [win] defaults to `window`
+ * @returns {boolean}
+ */
+export function canSpeakAloud(win = typeof window === "undefined" ? undefined : window) {
+  return Boolean(win?.speechSynthesis && typeof win.SpeechSynthesisUtterance === "function");
+}
+
+/**
+ * Read text aloud, stopping anything already being read. Resolves when it ends, is stopped or fails.
+ * @param {string} text
+ * @param {{lang?:string, rate?:number, win?:object}} [options] `rate` 0.85 is a little slower than normal
+ * @returns {{done:Promise<void>, stop:() => void}}
+ */
+export function speakAloud(text, { lang = "en-US", rate = 0.9, win = typeof window === "undefined" ? undefined : window } = {}) {
+  if (!canSpeakAloud(win) || !String(text ?? "").trim()) return { done: Promise.resolve(), stop: () => {} };
+  const synth = win.speechSynthesis;
+  synth.cancel();
+  const u = new win.SpeechSynthesisUtterance(String(text));
+  u.lang = lang;
+  u.rate = rate;
+  const voice = synth.getVoices?.().find((v) => v.lang === lang) ?? synth.getVoices?.().find((v) => v.lang?.startsWith(lang.split("-")[0]));
+  if (voice) u.voice = voice;
+  const done = new Promise((resolve) => {
+    u.onend = () => resolve();
+    u.onerror = () => resolve();
+  });
+  synth.speak(u);
+  return { done, stop: () => synth.cancel() };
 }

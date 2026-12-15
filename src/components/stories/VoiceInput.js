@@ -22,11 +22,12 @@ export function MicIcon({ size = 20 }) {
 const ERROR_STATES = new Set(["denied", "nospeech", "nodevice", "error"]);
 
 /**
- * @param {{onAppend:(text:string) => void, onTypeInstead?:() => void, label?:string, showPrivacy?:boolean, disabled?:boolean}} props
+ * @param {{onAppend:(text:string) => void, onTypeInstead?:() => void, label?:string, showPrivacy?:boolean, disabled?:boolean, lang?:string, addLabel?:string}} props
  *   `label` names what the voice is for ("Speak your story"); `showPrivacy` shows the privacy line
- *   (one instance per page)
+ *   (one instance per page); `lang` is the language to listen for (BCP-47, default the browser's);
+ *   `addLabel` names the add button ("Check it")
  */
-export default function VoiceInput({ onAppend, onTypeInstead, label = "Speak", showPrivacy = false, disabled = false }) {
+export default function VoiceInput({ onAppend, onTypeInstead, label = "Speak", showPrivacy = false, disabled = false, lang, addLabel = "Add to text" }) {
   const [supported, setSupported] = useState(null);
   const [voice, setVoice] = useState({ status: "idle", text: "", interim: "" });
   const [permission, setPermission] = useState("unknown");
@@ -43,13 +44,19 @@ export default function VoiceInput({ onAppend, onTypeInstead, label = "Speak", s
     if (voice.status === "done") reviewRef.current?.focus();
   }, [voice.status]);
 
-  async function start(keepText = false) {
+  // Start inside the tap, with no await before it: Safari only listens when start() runs as part of the
+  // user's gesture. The old session is let go first; it never updates this component again, and the new
+  // one waits for its recognition to finish ending (owner bug report 2026-12-15: cancel, then Speak → silent).
+  function start(keepText = false) {
     const Ctor = getSpeechRecognition();
     if (!Ctor) return setSupported(false);
-    setPermission(await micPermission());
     session.current?.abort();
-    session.current = createVoiceSession({ Ctor, lang: speechLang(), onChange: setVoice, initialText: keepText ? voice.text : "" });
-    session.current.start();
+    const next = createVoiceSession({ Ctor, lang: lang || speechLang(), onChange: setVoice, initialText: keepText ? voice.text : "" });
+    session.current = next;
+    next.start();
+    micPermission().then((p) => {
+      if (session.current === next) setPermission(p);
+    });
   }
   const reset = () => {
     session.current?.abort();
@@ -108,7 +115,7 @@ export default function VoiceInput({ onAppend, onTypeInstead, label = "Speak", s
         <div className={`rounded-sm border p-3 ${s === "nospeech" ? "border-warning/40 bg-warning-soft" : "border-danger/40 bg-danger-soft"}`} role="alert" data-testid="voice-error">
           <p className="text-[15px]">{VOICE_COPY[s]}</p>
           <div className="mt-2 flex flex-wrap gap-2">
-            {s === "nospeech" || s === "nodevice" ? <Button variant="secondary" onClick={() => start(true)}>Try again</Button> : null}
+            {s === "nospeech" || s === "nodevice" || s === "denied" ? <Button variant="secondary" onClick={() => start(true)}>Try again</Button> : null}
             {s === "error" ? <Button variant="secondary" onClick={() => start(true)}>Continue</Button> : null}
             {voice.text ? <Button variant="secondary" onClick={() => setVoice((v) => ({ ...v, status: "done" }))}>Review transcript</Button> : null}
             <Button variant="text" onClick={typeInstead}>Type instead</Button>
@@ -139,7 +146,7 @@ export default function VoiceInput({ onAppend, onTypeInstead, label = "Speak", s
                 reset();
               }}
             >
-              Add to text
+              {addLabel}
             </Button>
             <Button variant="secondary" onClick={() => start(true)}>
               Keep talking

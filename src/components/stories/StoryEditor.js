@@ -241,6 +241,19 @@ export default function StoryEditor({ id, autoPolish = false }) {
           </div>
         </div>
 
+        {storyMeta && !gone ? (
+          <section className="rounded-md border border-border bg-surface p-4" data-testid="english-practice-entry">
+            <h2 className="text-[17px] font-semibold">Practice saying it in English</h2>
+            <p className="mt-1 text-[15px] text-muted">Tell it in your own language or rough English. Get a simple English version with key phrases, then practice saying it step by step.</p>
+            <Link
+              href={`/stories/${encodeURIComponent(id)}/practice`}
+              className="mt-3 inline-flex min-h-[44px] items-center rounded-md border border-border bg-surface px-4 font-semibold no-underline hover:bg-surface-2"
+            >
+              Practice in English
+            </Link>
+          </section>
+        ) : null}
+
         {storyMeta && !gone ? <StoryCoach storyId={id} story={storyMeta} dirty={dirty} onStoryReplaced={replaceStory} autoStart={autoPolish} /> : null}
 
         <section className="rounded-md border border-border bg-surface">
@@ -336,6 +349,7 @@ export default function StoryEditor({ id, autoPolish = false }) {
         open={confirmDelete}
         onClose={() => !deleting && setConfirmDelete(false)}
         title="Delete this story? This can't be undone."
+        description="Its English practice is deleted too. Phrases you saved from it stay in My phrases."
         actions={
           <>
             <Button variant="secondary" onClick={() => setConfirmDelete(false)} disabled={deleting}>
