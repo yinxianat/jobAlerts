@@ -280,7 +280,7 @@ export default function StoryEditor({ id, autoPolish = false, autoRephrase = fal
             minHeight={180}
             maxHeightVh={70}
             error={errors.originalText}
-            helper={full ? "Rough English is fine. You can shape it below." : "Write or speak it any way you like: rough English, Mandarin, or both."}
+            helper={full ? "Rough English is fine. You can shape it below." : "Write or speak it any way you like. Rough notes are fine."}
             counter={counter(form.originalText, STORY_LIMITS.text)}
           />
           <div className="mt-2">

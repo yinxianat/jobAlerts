@@ -50,10 +50,11 @@ export function resendRequestBody({ email, purpose }) {
 }
 
 /**
- * Where to go after setup-account: onboarding only while it isn't done
- * (orchestrator decision on FE-3: `user.onboardedAt`).
- * @param {{onboardedAt?:string|null}|null|undefined} user
+ * Where to go after setup-account: the Skill Mall, always. Owner decision 2026-12-16: interview prep is the main
+ * feature, so the job setup (onboarding) is optional; it's reachable from Companies. (Was: onboarding while
+ * `user.onboardedAt` is null, FE-3.)
+ * @returns {string}
  */
-export function afterSetupPath(user) {
-  return user && user.onboardedAt ? "/mall" : "/onboarding";
+export function afterSetupPath() {
+  return "/mall";
 }

@@ -2,7 +2,7 @@
 /**
  * /mall/[key], one Skill Mall card (owner request 2026-12-16, TEAM-BRIEF "SKILL MALL v1"): what the theme means,
  * what interviewers listen for, your stories for it, an AI sample answer made from your own stories, the questions
- * you may hear, phrases and words (with Mandarin when that's your help language; save them to My phrases), grammar,
+ * you may hear, phrases and words (English only; save them to My phrases), grammar,
  * and a recorder: pick a question, say or type your story, then [Save and get coaching] opens it in the simple
  * view with the coach checking it against this card.
  */
@@ -10,11 +10,11 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { api } from "#lib/client/api.js";
-import { useApi, useStoredState } from "#lib/client/hooks.js";
+import { useApi } from "#lib/client/hooks.js";
 import { canSpeakAloud, speakAloud } from "#lib/client/speech.js";
 import { CARD_LEVEL_LABEL, SKILL_CARD_BY_KEY } from "#lib/catalog/skill-cards.js";
 import { QUESTION_KIND_LABEL } from "#lib/catalog/stories.js";
-import { DEFAULT_HELP_LANG, HELP_LANG_STORAGE, phraseKey } from "#lib/practice/shared.js";
+import { phraseKey } from "#lib/practice/shared.js";
 import { STORY_LIMITS } from "#lib/stories/validate.js";
 import Alert from "@/components/ui/Alert.js";
 import Button from "@/components/ui/Button.js";
@@ -28,6 +28,19 @@ import CardArt from "./CardArt.js";
 import { CartButton, LevelDots } from "./MallPage.js";
 
 const RECORD_ID = "record-story";
+
+/**
+ * The prompt My phrases shows for a card phrase: the phrase with its longest word blanked, so the review asks you
+ * to recall it in English ("I took ___ of…").
+ * @param {string} en
+ * @param {string} label the card's name
+ */
+export function phraseCloze(en, label) {
+  const words = en.match(/[A-Za-z][A-Za-z'-]*/g) ?? [];
+  const longest = words.reduce((a, b) => (b.length > a.length ? b : a), "");
+  const cloze = longest.length >= 4 ? en.replace(new RegExp(`\\b${longest}\\b`), "___") : en;
+  return `${label}: ${cloze}`;
+}
 
 function useCanSpeak() {
   const [can, setCan] = useState(false);
@@ -200,9 +213,9 @@ function Recorder({ card, question, setQuestion, text, setText, canAi, textRef }
   }
   return (
     <Section title="Add your story to this card" testId="card-recorder" id={RECORD_ID}>
-      <p className="mt-1 text-[15px] text-muted">Rough English, Mandarin or both is fine. The coach will help you say it well, and check that it fits this card.</p>
+      <p className="mt-1 text-[15px] text-muted">Rough notes are fine. The coach will help you say it well, and check that it fits this card.</p>
       <div className="mt-3 space-y-3">
-        <SelectField label="Question" options={card.questions.map((q) => ({ value: q, label: q }))} value={question} onChange={(e) => setQuestion(e.target.value)} />
+        <SelectField label="Question" options={[...new Set([question, ...card.questions])].filter(Boolean).map((q) => ({ value: q, label: q }))} value={question} onChange={(e) => setQuestion(e.target.value)} />
         <TextArea
           ref={textRef}
           label="Your story (your own words)"
@@ -230,14 +243,14 @@ function Recorder({ card, question, setQuestion, text, setText, canAi, textRef }
   );
 }
 
-export default function CardPage({ cardKey }) {
+/** @param {{cardKey:string, initialQuestion?:string|null}} props `initialQuestion` (from a sample story) preselects the question */
+export default function CardPage({ cardKey, initialQuestion = null }) {
   const card = SKILL_CARD_BY_KEY[cardKey];
   const { status, data, error, refresh, setData } = useApi(card ? `/api/mall/cards/${encodeURIComponent(cardKey)}` : null);
   const phrases = useApi(card ? "/api/stories/phrases" : null);
   const { aiUsage, user } = useUser();
   const canSpeak = useCanSpeak();
-  const [helpLang] = useStoredState(HELP_LANG_STORAGE, DEFAULT_HELP_LANG);
-  const [question, setQuestion] = useState(card?.questions[0] ?? "");
+  const [question, setQuestion] = useState(initialQuestion || (card?.questions[0] ?? ""));
   const [text, setText] = useState("");
   const [savedNow, setSavedNow] = useState(() => new Set());
   const textRef = useRef(null);
@@ -257,7 +270,6 @@ export default function CardPage({ cardKey }) {
           : "AI help isn't available on your account today. Everything else on this card still works."}
     </p>
   );
-  const showZh = helpLang === "zh" || helpLang === "zh-Hant";
   const savedKeys = new Set([...(phrases.data?.phrases ?? []).map((p) => phraseKey(p.en)), ...[...savedNow].map(phraseKey)]);
   const markSaved = (en) => setSavedNow((s) => new Set(s).add(en));
   const goRecord = (q, startText) => {
@@ -352,7 +364,7 @@ export default function CardPage({ cardKey }) {
         <Section title="Phrases you can use" testId="card-phrases">
           <ul className="mt-1">
             {card.phrases.map((ph) => (
-              <PhraseRow key={ph.en} en={ph.en} sub={showZh ? ph.zh : null} help={ph.zh} note={`${card.label} phrase`} saved={savedKeys.has(phraseKey(ph.en))} onSaved={markSaved} canSpeak={canSpeak} />
+              <PhraseRow key={ph.en} en={ph.en} sub={null} help={phraseCloze(ph.en, card.label)} note={`${card.label} phrase`} saved={savedKeys.has(phraseKey(ph.en))} onSaved={markSaved} canSpeak={canSpeak} />
             ))}
           </ul>
         </Section>
@@ -363,8 +375,8 @@ export default function CardPage({ cardKey }) {
               <PhraseRow
                 key={wd.en}
                 en={wd.en}
-                sub={showZh ? `${wd.meaning} · ${wd.zh}` : wd.meaning}
-                help={`${wd.zh} · ${wd.meaning}`}
+                sub={wd.meaning}
+                help={`${card.label}: ${wd.meaning}`}
                 note={`${card.label} word`}
                 saved={savedKeys.has(phraseKey(wd.en))}
                 onSaved={markSaved}

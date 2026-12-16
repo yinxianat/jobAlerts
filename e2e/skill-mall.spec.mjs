@@ -29,7 +29,8 @@ test.describe("skill mall @ui", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Leadership" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Remove Leadership from my cart" })).toBeVisible();
     const phrases = page.getByTestId("card-phrases");
-    await expect(phrases.getByText("我带领了……人的团队去……")).toBeVisible();
+    await expect(phrases.getByText("I led a team of … to …")).toBeVisible();
+    await expect(page.getByText(/[\u4e00-\u9fff]/)).toHaveCount(0); // owner 2026-12-16: no Chinese in the mall
     await phrases.getByRole("button", { name: "Save I set a clear goal and broke it into milestones. to My phrases" }).click();
     await expect(phrases.getByTestId("card-phrase").filter({ hasText: "I set a clear goal" }).getByText("Saved")).toBeVisible();
 

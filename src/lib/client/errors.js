@@ -171,6 +171,7 @@ const COPY = {
   rephrase_daily_limit: { message: "You've used today's 30 AI rephrases. Your words are still here: you can edit and save them yourself, and rephrase again tomorrow.", tone: "info", recovery: "later" },
   cart_full: { message: "Your cart has 8 cards, the most at once. Finish or remove one to add another.", tone: "info", recovery: "dismiss" },
   sample_daily_limit: { message: "You've made today's 20 sample answers. You can make more tomorrow. Your saved samples are still here.", tone: "info", recovery: "later" },
+  avatars_daily_limit: { message: "You've made today's 5 sets of sample stories. You can make new ones tomorrow. Your saved set is still here.", tone: "info", recovery: "later" },
   practice_changed: { message: "Your English version changed since you checked. Check again to save your score.", tone: "info", recovery: "dismiss" },
   phrase_limit: { message: "You have 500 saved phrases, the most allowed. Delete some you know well to add more.", tone: "warning", recovery: "dismiss" },
   ai_not_configured: { message: "AI isn't set up on this server yet. The administrator needs to add the Anthropic API key.", tone: "warning", recovery: "dismiss" },

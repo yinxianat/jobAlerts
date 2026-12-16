@@ -42,8 +42,8 @@ describe("card catalog", () => {
       expect(c.phrases.length, c.key).toBe(5);
       expect(c.words.length, c.key).toBe(5);
       expect(c.grammar.length, c.key).toBe(2);
-      for (const p of c.phrases) expect(p.en && p.zh, `${c.key} ${p.en}`).toBeTruthy();
-      for (const w of c.words) expect(w.en && w.meaning && w.zh, `${c.key} ${w.en}`).toBeTruthy();
+      for (const p of c.phrases) expect(p.en && !("zh" in p), `${c.key} ${p.en}`).toBeTruthy();
+      for (const w of c.words) expect(w.en && w.meaning && !("zh" in w), `${c.key} ${w.en}`).toBeTruthy();
       expect(CARD_ART_KEYS, c.key).toContain(c.art);
       expect(c.tone).toBeGreaterThanOrEqual(1);
       expect(c.tone).toBeLessThanOrEqual(6);

@@ -198,6 +198,7 @@ model User {
   phraseCards    PhraseCard[]
   skillCartItems SkillCartItem[]
   skillSamples   SkillSample[]
+  skillAvatarSet SkillAvatarSet?
 }
 
 model Session {
@@ -836,4 +837,14 @@ model SkillSample {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, cardKey])
+}
+
+// Skill Mall "Sample stories" (owner request 2026-12-16): AI-written fictional people like the user, with their
+// stories and highlighted cards. One saved set per user; a new set replaces it.
+model SkillAvatarSet {
+  userId    String   @id
+  goal      String? // the career goal the user typed, ≤ 200, fenced as untrusted data in the prompt
+  avatars   Json // [{name, role, level, bio, goal, look, stories:[{title, question, cards, text, why}]}]
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

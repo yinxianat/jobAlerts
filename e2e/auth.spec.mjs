@@ -39,7 +39,7 @@ async function login(page, identifier, password = PASSWORD) {
   await page.getByRole("button", { name: "Sign in" }).click();
 }
 
-test("register → verify by LINK in a fresh browser → setup → onboarding → sign out → sign in", async ({ page, browser }) => {
+test("register → verify by LINK in a fresh browser → setup → Skill Mall → sign out → sign in", async ({ page, browser }) => {
   const name = uid("reg").toLowerCase();
   const { link } = await register(page, `${name}@example.test`);
   const ctx = await browser.newContext();
@@ -47,8 +47,8 @@ test("register → verify by LINK in a fresh browser → setup → onboarding �
   await openAndConfirm(p2, link);
   await expect(p2).toHaveURL(/\/setup-account/);
   await setupAccount(p2, name);
-  await expect(p2).toHaveURL(/\/onboarding/);
-  await expect(p2.getByText(/What roles are you looking for/)).toBeVisible();
+  // Owner decision 2026-12-16: new accounts land on the Skill Mall; job setup is optional.
+  await expect(p2).toHaveURL(/\/mall/);
   // The active username is always visible (UX §3) once in the app.
   await p2.goto("/today");
   await expect(p2.getByText(name).first()).toBeVisible();
@@ -56,7 +56,7 @@ test("register → verify by LINK in a fresh browser → setup → onboarding �
   await expect(p2).toHaveURL(/\/login/);
   await p2.waitForLoadState("networkidle");
   await login(p2, name);
-  await expect(p2).toHaveURL(/\/(today|onboarding)/);
+  await expect(p2).toHaveURL(/\/(today|mall)/);
   await ctx.close();
 });
 
@@ -91,7 +91,7 @@ test("register → verify by CODE in a fresh browser → setup", async ({ page, 
   await p2.getByRole("button", { name: "Verify", exact: true }).click();
   await expect(p2).toHaveURL(/\/setup-account/);
   await setupAccount(p2, name);
-  await expect(p2).toHaveURL(/\/onboarding/);
+  await expect(p2).toHaveURL(/\/mall/);
   await ctx.close();
 });
 
@@ -235,7 +235,7 @@ test("admin invite → accept by link in a fresh browser → setup → signed in
   await openAndConfirm(p, link);
   await expect(p).toHaveURL(/\/setup-account/);
   await setupAccount(p, email.split("@")[0]);
-  await expect(p).toHaveURL(/\/(onboarding|today)/);
+  await expect(p).toHaveURL(/\/mall/);
   await ctx.close();
 });
 

@@ -7,8 +7,10 @@ export async function generateMetadata({ params }) {
   return { title: SKILL_CARD_BY_KEY[key]?.label ?? "Skill Mall" };
 }
 
-/** /mall/[key]: one Skill Mall card. */
-export default async function Page({ params }) {
+/** /mall/[key]: one Skill Mall card. `?q=` (from a sample story) preselects the question to answer. */
+export default async function Page({ params, searchParams }) {
   const { key } = await params;
-  return <CardPage cardKey={key} />;
+  const sp = (await searchParams) || {};
+  const q = typeof sp.q === "string" ? sp.q.slice(0, 300) : null;
+  return <CardPage cardKey={key} initialQuestion={q} />;
 }

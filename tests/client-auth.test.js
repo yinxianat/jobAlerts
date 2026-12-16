@@ -31,9 +31,9 @@ describe("auth request bodies", () => {
     expect(resendRequestBody({ email: "a@b.co", purpose: "ADMIN" })).toStrictEqual({ email: "a@b.co", purpose: "VERIFY_EMAIL" });
     expect(resendRequestBody({ email: "a@b.co", purpose: "RESET_PASSWORD" })).toStrictEqual({ email: "a@b.co", purpose: "RESET_PASSWORD" });
   });
-  it("after setup: onboarding only while onboardedAt is null (FE-3)", () => {
-    expect(afterSetupPath({ onboardedAt: null })).toBe("/onboarding");
-    expect(afterSetupPath(undefined)).toBe("/onboarding");
+  it("after setup: always the Skill Mall; job setup is optional (owner decision 2026-12-16)", () => {
+    expect(afterSetupPath({ onboardedAt: null })).toBe("/mall");
+    expect(afterSetupPath(undefined)).toBe("/mall");
     expect(afterSetupPath({ onboardedAt: "2026-11-28T10:00:00Z" })).toBe("/mall");
   });
 });

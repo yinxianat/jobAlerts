@@ -14,6 +14,7 @@ import Icon from "@/components/ui/icons.js";
 import { ErrorState, PageHeader, Skeleton } from "@/components/ui/Misc.js";
 import { Segmented } from "@/components/ui/Tabs.js";
 import CardArt from "./CardArt.js";
+import MallTabs from "./MallTabs.js";
 
 const FILTERS = [
   { value: "all", label: "All" },
@@ -107,6 +108,7 @@ export default function MallPage() {
   return (
     <div className="max-w-[1100px]">
       <PageHeader title="Skill Mall" subtitle="Pick a card. Learn how to talk about it in English. Add your stories, one at a time." />
+      <MallTabs current="/mall" />
       {status === "error" && !data ? <ErrorState title="We couldn't load your cards." error={error} onRetry={refresh} /> : null}
       {!data && status !== "error" ? <Skeleton lines={6} height={22} label="Loading your cards" /> : null}
       {data ? (
