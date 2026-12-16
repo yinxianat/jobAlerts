@@ -196,6 +196,8 @@ model User {
   feedFeedback   FeedFeedback[]
   storyPractices StoryPractice[]
   phraseCards    PhraseCard[]
+  skillCartItems SkillCartItem[]
+  skillSamples   SkillSample[]
 }
 
 model Session {
@@ -804,4 +806,34 @@ model PhraseCard {
 
   @@unique([userId, enKey])
   @@index([userId, nextReviewAt])
+}
+
+// Skill Mall v1 (owner request 2026-12-16, TEAM-BRIEF "SKILL MALL v1"): cards are the Story Bank theme tags
+// (catalog/skill-cards.js); a story belongs to a card by its tag. "My cart" = the cards the user is building now.
+model SkillCartItem {
+  id        String   @id @default(cuid())
+  userId    String
+  cardKey   String // a catalog card key (= story tag key)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, cardKey])
+}
+
+// The AI sample answer for a card, made from the user's own stories (one per card, replaced on "New sample").
+// basedOn: the ids of the stories it drew from (plain strings; a deleted story just drops out of the links).
+model SkillSample {
+  id        String   @id @default(cuid())
+  userId    String
+  cardKey   String
+  question  String
+  angle     String
+  text      String
+  basedOn   String[]
+  followUps Json     @default("[]")
+  generic   Boolean  @default(false) // true when the user had no stories: an example, not based on them
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, cardKey])
 }

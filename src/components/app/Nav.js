@@ -1,8 +1,8 @@
 "use client";
 /**
- * Primary navigation (UX §3): a collapsible left sidebar at ≥ 1024 px and a
- * bottom tab bar below it (Today · Jobs · Companies · Stories · More). Phase-1 items
- * only: no Ask button and no entries for later phases.
+ * Primary navigation (UX §3): a collapsible left sidebar at ≥ 1024 px and a bottom tab bar below it.
+ * Owner decision 2026-12-16: interview prep is the main feature, so the tabs are Skill Mall · Stories · Today ·
+ * More, the Skill Mall is the home, and Jobs and Companies moved into More.
  */
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -13,12 +13,13 @@ import { useUser, accountName } from "./UserContext.js";
 import { signOut } from "./signOut.js";
 
 const MAIN = [
-  { href: "/today", label: "Today", icon: "sun" },
-  { href: "/jobs", label: "Jobs", icon: "briefcase" },
-  { href: "/companies", label: "Companies", icon: "building" },
+  { href: "/mall", label: "Skill Mall", icon: "bag" },
   { href: "/stories", label: "Stories", icon: "pencil" },
+  { href: "/today", label: "Today", icon: "sun" },
 ];
 const MORE = [
+  { href: "/jobs", label: "Jobs", icon: "briefcase" },
+  { href: "/companies", label: "Companies", icon: "building" },
   { href: "/profile", label: "Profile", icon: "user" },
   { href: "/settings", label: "Settings", icon: "gear" },
 ];
@@ -74,7 +75,7 @@ export function Sidebar() {
     >
       <div className="mb-6 flex items-center justify-between gap-2 px-1">
         {!collapsed ? (
-          <Link href="/today" className="px-2 text-[18px] font-semibold tracking-tight text-text no-underline">
+          <Link href="/mall" className="px-2 text-[18px] font-semibold tracking-tight text-text no-underline">
             CareerPlans
           </Link>
         ) : null}

@@ -7,6 +7,7 @@
  * saves the title and the final version (`Story.finalText`). Nothing is saved by the rephrase itself.
  */
 import { STORY_LIMITS, cleanText } from "./validate.js";
+import { isStoryTag } from "../catalog/stories.js";
 
 /** Output caps, enforced by the schema validator. */
 export const REPHRASE_CAPS = Object.freeze({ title: 80, draft: 4000, wordings: 8, wording: 300, why: 160 });
@@ -29,10 +30,11 @@ export const STORY_VIEW_STORAGE = "cp.storyView";
 export const STORY_VIEWS = Object.freeze(["simple", "full"]);
 
 /**
- * `POST /api/stories/:id/rephrase {text, style?}`. `text` is what the user has on screen now (it may not be
- * saved yet), so they can rephrase before saving.
+ * `POST /api/stories/:id/rephrase {text, style?, card?}`. `text` is what the user has on screen now (it may not be
+ * saved yet), so they can rephrase before saving. `card` (Skill Mall, a card = story tag key) asks the coach
+ * whether the story fits that card.
  * @param {unknown} body
- * @returns {{ok:true, value:{text:string, style:string|null}}|{ok:false, field:string, message:string}}
+ * @returns {{ok:true, value:{text:string, style:string|null, card:string|null}}|{ok:false, field:string, message:string}}
  */
 export function validateRephraseRequest(body) {
   const b = body && typeof body === "object" && !Array.isArray(body) ? body : {};
@@ -42,5 +44,7 @@ export function validateRephraseRequest(body) {
   if (text.length > STORY_LIMITS.text) return { ok: false, field: "text", message: `Keep your story under ${STORY_LIMITS.text.toLocaleString("en-US")} characters.` };
   const style = b.style ?? null;
   if (style !== null && !Object.hasOwn(REPHRASE_STYLES, style)) return { ok: false, field: "style", message: "Choose a style from the list." };
-  return { ok: true, value: { text, style } };
+  const card = b.card ?? null;
+  if (card !== null && !isStoryTag(card)) return { ok: false, field: "card", message: "Choose a card from the Skill Mall." };
+  return { ok: true, value: { text, style, card } };
 }

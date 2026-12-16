@@ -331,3 +331,35 @@
   -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
 }
+
+/* Skill Mall card pictures (2026-12-16): six color tones, light and dark; gentle motion (transform only),
+   still under prefers-reduced-motion. src/components/mall/CardArt.js */
+.card-art { --art-bg: #e7eefc; --art-fg: #2557d6; --art-2: #a9c0f5; background: var(--art-bg); color: var(--art-fg); }
+.card-art[data-tone="2"] { --art-bg: #e6f4ec; --art-fg: #1f7a4d; --art-2: #9fd6b8; }
+.card-art[data-tone="3"] { --art-bg: #fdf3e1; --art-fg: #a3620a; --art-2: #f2cd8c; }
+.card-art[data-tone="4"] { --art-bg: #f1ecff; --art-fg: #5b45c9; --art-2: #c6b9f6; }
+.card-art[data-tone="5"] { --art-bg: #fdeceb; --art-fg: #b4372d; --art-2: #f3b2ab; }
+.card-art[data-tone="6"] { --art-bg: #e4f5f7; --art-fg: #13707c; --art-2: #98d5dc; }
+@media (prefers-color-scheme: dark) {
+  .card-art { --art-bg: #1e2a47; --art-fg: #9db8ff; --art-2: #3b4f80; }
+  .card-art[data-tone="2"] { --art-bg: #18301f; --art-fg: #7fd9a8; --art-2: #2e5a3d; }
+  .card-art[data-tone="3"] { --art-bg: #33270f; --art-fg: #f5c26b; --art-2: #614a1e; }
+  .card-art[data-tone="4"] { --art-bg: #25213f; --art-fg: #b9acff; --art-2: #463e74; }
+  .card-art[data-tone="5"] { --art-bg: #3a1e1c; --art-fg: #ff9e95; --art-2: #6a3632; }
+  .card-art[data-tone="6"] { --art-bg: #12312f; --art-fg: #7fd3dc; --art-2: #24575c; }
+}
+.card-art .a-bob, .card-art .a-sway, .card-art .a-spin, .card-art .a-pulse, .card-art .a-blink { transform-box: fill-box; transform-origin: center; }
+.card-art .a-sway { transform-origin: bottom left; animation: art-sway 2.6s ease-in-out infinite; }
+.card-art .a-bob { animation: art-bob 3s ease-in-out infinite; }
+.card-art .a-bob-2 { animation-delay: -1.5s; }
+.card-art .a-spin { animation: art-spin 9s linear infinite; }
+.card-art .a-pulse { animation: art-pulse 2.4s ease-in-out infinite; }
+.card-art .a-blink { animation: art-blink 3.2s ease-in-out infinite; }
+@keyframes art-sway { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(5deg); } }
+@keyframes art-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-3px); } }
+@keyframes art-spin { to { transform: rotate(360deg); } }
+@keyframes art-pulse { 0%, 100% { transform: scale(0.92); opacity: 0.85; } 50% { transform: scale(1.06); opacity: 1; } }
+@keyframes art-blink { 0%, 70%, 100% { opacity: 1; } 80% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) {
+  .card-art * { animation: none !important; }
+}

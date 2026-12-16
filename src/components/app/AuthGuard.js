@@ -130,7 +130,7 @@ export default function AuthGuard({ children, adminOnly = false }) {
     return (
       <UserContext.Provider value={value}>
         <main id="main">
-          <FullPageError title="This area is for admins." body="Your account doesn't have admin access." primary={{ label: "Go to Today", href: "/today" }} icon="shield" />
+          <FullPageError title="This area is for admins." body="Your account doesn't have admin access." primary={{ label: "Go to Skill Mall", href: "/mall" }} icon="shield" />
         </main>
       </UserContext.Provider>
     );

@@ -30,7 +30,7 @@ const NOTES = "Checkout timed out at peak. I added a index and a cache.";
 
 describe("rephrase request and prompt (no AI)", () => {
   it("validates the words and the style", () => {
-    expect(validateRephraseRequest({ text: "  我修好了  " })).toEqual({ ok: true, value: { text: "我修好了", style: null } });
+    expect(validateRephraseRequest({ text: "  我修好了  " })).toEqual({ ok: true, value: { text: "我修好了", style: null, card: null } });
     expect(validateRephraseRequest({ text: " " }).field).toBe("text");
     expect(validateRephraseRequest({ text: "x".repeat(STORY_LIMITS.text + 1) }).field).toBe("text");
     expect(validateRephraseRequest({ text: "x", style: "pirate" }).field).toBe("style");

@@ -9,7 +9,7 @@ export default function manifest() {
     short_name: "CareerPlans",
     description: "Fresh matching job openings from the companies you watch, every morning.",
     id: "/",
-    start_url: "/today",
+    start_url: "/mall",
     scope: "/",
     display: "standalone",
     background_color: "#FAF9F6",

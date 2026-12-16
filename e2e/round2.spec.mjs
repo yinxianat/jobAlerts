@@ -117,7 +117,7 @@ test.describe("round 2", () => {
     await t2.getByLabel("Username or email").fill(B.username);
     await t2.getByLabel("Password", { exact: true }).fill(B.password);
     await t2.getByRole("button", { name: "Sign in" }).click();
-    await expect(t2).toHaveURL(/\/today/);
+    await expect(t2).toHaveURL(/\/(today|mall)/); // back to the page it left, or the home (/mall since 2026-12-16)
     await t1.bringToFront();
     await t1.evaluate(() => window.dispatchEvent(new Event("focus")));
     // Tab 1 must drop A's data: it shows B, or the sign-in page (the sign-out broadcast already moved it).

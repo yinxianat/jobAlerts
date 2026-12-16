@@ -14,7 +14,7 @@ import Countdown, { RetryButton } from "./Countdown.js";
 import Button from "./Button.js";
 
 function here() {
-  if (typeof window === "undefined") return "/today";
+  if (typeof window === "undefined") return "/mall";
   return window.location.pathname + window.location.search;
 }
 

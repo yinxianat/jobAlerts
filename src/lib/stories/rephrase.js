@@ -33,11 +33,12 @@ export async function rephrasesToday(userId) {
  * @param {string} storyId
  * @param {{text:string, style:string|null}} input validated
  * @param {{signal?:AbortSignal}} [options]
- * @returns {Promise<{rephrase:{title:string, draft:string, wordings:Array<{yours:string, better:string, why:string}>, newClaims:string[]}}>}
+ * @returns {Promise<{rephrase:{title:string, draft:string, wordings:Array<{yours:string, better:string, why:string}>, newClaims:string[],
+ *   fit:{card:string|null, verdict:"fits"|"partly"|"no"|null, reason:string, best:string[]}, cardTips:string[]}}>}
  * @throws {FeatureError} 404 not_found; 403 ai_story_unavailable; 503 ai_not_configured; 429 rephrase_daily_limit /
  *   ai_budget_reached / ai_busy; 422/502/503 AI failures
  */
-export async function rephraseStory(user, storyId, { text, style }, { signal } = {}) {
+export async function rephraseStory(user, storyId, { text, style, card = null }, { signal } = {}) {
   const story = typeof storyId === "string" ? await prisma.story.findFirst({ where: { id: storyId, userId: user.id } }) : null;
   if (!story) throw new FeatureError(404, "not_found", NO_STORY);
   assertStoryAi(user);
@@ -47,7 +48,7 @@ export async function rephraseStory(user, storyId, { text, style }, { signal } =
 
   let out;
   try {
-    const prompt = buildRephrasePrompt({ text, style, story });
+    const prompt = buildRephrasePrompt({ text, style, card, story });
     const res = await runText({
       tier: "strong", feature: REPHRASE_AI_FEATURE, userId: user.id, ...prompt, maxTokens: 3000, effort: "medium",
       outputSchema: storyRephraseSchema, deadlineAt: Date.now() + REPHRASE_DEADLINE_MS, signal,
@@ -60,5 +61,8 @@ export async function rephraseStory(user, storyId, { text, style }, { signal } =
   const answers = await prisma.storyAnswer.findMany({ where: { storyId: story.id, userId: user.id }, select: { answer: true } });
   const corpus = [text, story.originalText, story.workplace, story.roleAtTime, story.skills?.join(", "), ...answers.map((a) => a.answer)].filter(Boolean);
   const newClaims = extractNewClaims(`${out.title}\n${out.draft}`, corpus).map((c) => c.text);
-  return { rephrase: { title: out.title || story.title, draft: out.draft, wordings: out.wordings, newClaims } };
+  // Card fit (Skill Mall): a verdict only for a named card; tips can't state facts the user didn't give.
+  const fit = { card, verdict: card ? (out.fit.verdict ?? "partly") : null, reason: card ? out.fit.reason : "", best: out.fit.best.filter((k) => k !== card || out.fit.verdict === "fits") };
+  const cardTips = card ? out.cardTips.filter((t) => extractNewClaims(t, corpus).length === 0) : [];
+  return { rephrase: { title: out.title || story.title, draft: out.draft, wordings: out.wordings, newClaims, fit, cardTips } };
 }

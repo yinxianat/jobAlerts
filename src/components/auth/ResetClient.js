@@ -1,7 +1,7 @@
 "use client";
 /**
  * /reset (UX §5.5): new password twice, with the link token or email + code.
- * Success: "Password changed. You've been signed out of other devices." → Today.
+ * Success: "Password changed. You've been signed out of other devices." → Skill Mall.
  */
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -58,7 +58,7 @@ export default function ResetClient({ token, email: initialEmail = "" }) {
     return (
       <div>
         <h1 className="text-[24px] font-semibold">Password changed</h1>
-        <Alert tone="success" className="mt-4" action={{ label: "Go to Today", onClick: () => router.replace("/today") }}>
+        <Alert tone="success" className="mt-4" action={{ label: "Go to Skill Mall", onClick: () => router.replace("/mall") }}>
           Password changed. You&apos;ve been signed out of other devices.
         </Alert>
       </div>

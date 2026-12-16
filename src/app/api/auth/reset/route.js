@@ -8,7 +8,7 @@ import { codeResponse } from "#lib/errors/platform-codes.js";
 
 /**
  * POST {token, password} | {email, code, password} (purpose RESET_PASSWORD only; a body
- * `purpose` other than RESET_PASSWORD is refused) -> 200 {ok, user, next:"/today"} + full session;
+ * `purpose` other than RESET_PASSWORD is refused) -> 200 {ok, user, next:"/mall"} + full session;
  * every other session revoked and the lockout cleared.
  * 400 field password|email|code|purpose · link_* / code_* errors · 429.
  */
@@ -31,6 +31,6 @@ export const POST = withErrorHandling(async (request) => {
   }
   const result = await resetPassword({ data: input, password: data.password, request });
   if (!result.ok) return failure(result);
-  const response = Response.json({ ok: true, user: publicUser(result.user), next: "/today" });
+  const response = Response.json({ ok: true, user: publicUser(result.user), next: "/mall" });
   return setSessionCookie(response, result.session.token, result.session.expiresAt);
 }, { source: "auth" });

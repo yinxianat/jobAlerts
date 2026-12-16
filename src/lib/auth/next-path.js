@@ -2,10 +2,10 @@
  * Post-sign-in redirect targets, shared by server and client (pure, no imports).
  * Adapted from AhaReading src/lib/next-path.js on 2026-11-27 (SEC-11, Brief v1 change 13):
  * a single leading `/`, never `//` or `/\`, no scheme or control characters, never `/api/`
- * and never an auth page (redirecting there after sign-in would loop). Anything else → /today.
+ * and never an auth page (redirecting there after sign-in would loop). Anything else → /mall (the home).
  */
 
-export const DEFAULT_NEXT = "/today";
+export const DEFAULT_NEXT = "/mall"; // the Skill Mall is the home (owner decision 2026-12-16)
 const MAX_NEXT_LENGTH = 512;
 const AUTH_PAGES = /^\/(login|register|verify|setup-account|forgot|reset)(?:[/?#]|$)/;
 
@@ -23,7 +23,7 @@ export function safeNextPath(next) {
 
 /**
  * @param {unknown} next
- * @returns {string} a safe target, defaulting to /today
+ * @returns {string} a safe target, defaulting to /mall
  */
 export function nextOrDefault(next) {
   return safeNextPath(next) ?? DEFAULT_NEXT;

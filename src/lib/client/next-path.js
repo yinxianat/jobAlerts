@@ -6,7 +6,7 @@
  * Pure, no imports: runs in the browser and under Vitest.
  */
 
-export const DEFAULT_NEXT = "/today";
+export const DEFAULT_NEXT = "/mall"; // the Skill Mall is the home (owner decision 2026-12-16)
 const MAX_NEXT_LENGTH = 512;
 
 /** Pages that never need a session; a 401 on them is not "your session ended". */

@@ -5,18 +5,20 @@ import { test, expect, board, jobs, addCompany, ghBoard } from "./support/fixtur
 const isPhone = (testInfo) => testInfo.project.name.startsWith("mobile");
 
 test.describe("phone layout @mobile", () => {
-  test("bottom tab bar Today · Jobs · Companies · Stories · More; Check now reachable and ≥ 44 px", async ({ page, user }, testInfo) => {
+  // Owner decision 2026-12-16: Skill Mall · Stories · Today · More; Jobs and Companies are in More.
+  test("bottom tab bar Skill Mall · Stories · Today · More; Check now reachable and ≥ 44 px", async ({ page, user }, testInfo) => {
     test.skip(!isPhone(testInfo), "phone only");
     const b = ghBoard("mob");
     await board("greenhouse", b.key, { jobs: jobs([1, 2]) });
     await addCompany(user.api, b.url);
     await page.goto("/today");
-    const nav = page.getByRole("navigation").filter({ has: page.getByRole("link", { name: "Jobs" }) }).last();
-    for (const name of ["Today", "Jobs", "Companies", "Stories"]) await expect(nav.getByRole("link", { name })).toBeVisible();
+    const nav = page.getByRole("navigation").filter({ has: page.getByRole("link", { name: "Stories" }) }).last();
+    for (const name of ["Skill Mall", "Stories", "Today"]) await expect(nav.getByRole("link", { name })).toBeVisible();
+    await expect(nav.getByRole("link", { name: "Jobs" })).toHaveCount(0);
     const moreTab = nav.getByRole("button", { name: "More" });
     await expect(moreTab).toBeVisible();
     // Every tab sits on one row inside the viewport (More once wrapped under Today when Stories was added).
-    const boxes = await Promise.all([...["Today", "Jobs", "Companies", "Stories"].map((name) => nav.getByRole("link", { name }).boundingBox()), moreTab.boundingBox()]);
+    const boxes = await Promise.all([...["Skill Mall", "Stories", "Today"].map((name) => nav.getByRole("link", { name }).boundingBox()), moreTab.boundingBox()]);
     const vw = page.viewportSize().width;
     for (const b of boxes) {
       expect(Math.abs(b.y - boxes[0].y)).toBeLessThanOrEqual(1);
@@ -65,11 +67,13 @@ test.describe("phone layout @mobile", () => {
     await expect.poll(async () => (await user.api.get("/api/jobs?tab=saved")).json.counts.saved).toBe(1);
   });
 
-  test("More menu reaches Profile, Settings and Sign out", async ({ page, user }, testInfo) => {
+  test("More menu reaches Jobs, Companies, Profile, Settings and Sign out", async ({ page, user }, testInfo) => {
     test.skip(!isPhone(testInfo), "phone only");
     await page.goto("/today");
-    const nav = page.getByRole("navigation").filter({ has: page.getByRole("link", { name: "Jobs" }) }).last();
+    const nav = page.getByRole("navigation").filter({ has: page.getByRole("link", { name: "Stories" }) }).last();
     await nav.getByRole("button", { name: "More" }).or(nav.getByRole("link", { name: "More" })).tap();
+    await expect(page.getByRole("link", { name: "Jobs" }).filter({ visible: true }).first()).toBeVisible();
+    await expect(page.getByRole("link", { name: "Companies" }).filter({ visible: true }).first()).toBeVisible();
     await expect(page.getByRole("link", { name: "Profile" }).filter({ visible: true }).first()).toBeVisible();
     await expect(page.getByRole("link", { name: "Settings" }).filter({ visible: true }).first()).toBeVisible();
     await expect(page.getByRole("button", { name: "Sign out" }).filter({ visible: true }).first()).toBeVisible();

@@ -90,7 +90,7 @@ describe("register → verify → setup-account → login", () => {
     expect((await post(login, "/api/auth/login", { identifier: "Jane.Doe@example.com", password: PASSWORD })).status).toBe(401);
     const ok = await post(login, "/api/auth/login", { identifier: "Jane.Doe+Jobs@example.com", password: PASSWORD, next: "//evil.example" });
     expect(ok.status).toBe(200);
-    expect((await ok.json()).next).toBe("/today");
+    expect((await ok.json()).next).toBe("/mall");
   });
 
   it("the verify page body without purpose is a 400 field purpose (ENG-6)", async () => {

@@ -154,11 +154,11 @@ test("AHA rule 14: /login?next=/jobs lands on /jobs, and a signed-out deep link 
   await expect(page).toHaveURL(/\/companies(\?|$)/);
 });
 
-test("an unsafe next (//evil.example) goes to /today", async ({ page }) => {
+test("an unsafe next (//evil.example) goes to the home, /mall", async ({ page }) => {
   const u = await createUser();
   await page.goto("/login?next=//evil.example/x");
   await login(page, u.username);
-  await expect(page).toHaveURL(/localhost:3100\/today/);
+  await expect(page).toHaveURL(/localhost:3100\/mall/);
 });
 
 test("lockout: 5 wrong passwords → 'Too many attempts. Try again in {m} minutes'", async ({ page }) => {

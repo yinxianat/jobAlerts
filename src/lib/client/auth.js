@@ -55,5 +55,5 @@ export function resendRequestBody({ email, purpose }) {
  * @param {{onboardedAt?:string|null}|null|undefined} user
  */
 export function afterSetupPath(user) {
-  return user && user.onboardedAt ? "/today" : "/onboarding";
+  return user && user.onboardedAt ? "/mall" : "/onboarding";
 }

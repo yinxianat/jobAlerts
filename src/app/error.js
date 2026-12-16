@@ -14,7 +14,7 @@ export default function RouteError({ error, reset }) {
         title="Something went wrong."
         body="Reload this page. Your jobs and companies are safe."
         primary={{ label: "Reload", onClick: () => reset?.() }}
-        secondary={{ label: "Go to Today", href: "/today" }}
+        secondary={{ label: "Go to Skill Mall", href: "/mall" }}
       />
     </main>
   );

@@ -10,6 +10,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "#lib/client/api.js";
 import { useNow } from "#lib/client/hooks.js";
 import { REPHRASE_STYLES } from "#lib/stories/rephrase-shared.js";
+import { storyTagLabel } from "#lib/catalog/stories.js";
 import { STORY_LIMITS } from "#lib/stories/validate.js";
 import Alert from "@/components/ui/Alert.js";
 import Button from "@/components/ui/Button.js";
@@ -21,10 +22,12 @@ const SLOW_AFTER_MS = 25_000;
 
 /**
  * @param {{storyId:string, text:string, autoStart?:boolean, onSave:(fields:{title:string, finalText:string}) => Promise<boolean>,
- *   onPending:(pending:boolean) => void, onOpenChange?:(open:boolean) => void, hasFinal:boolean}} props `onPending(true)`
- *   while an edited result isn't saved; `onOpenChange(true)` while a result is shown
+ *   onPending:(pending:boolean) => void, onOpenChange?:(open:boolean) => void, hasFinal:boolean, card?:string|null,
+ *   tags?:string[], onUseCard?:(key:string, mode:"add"|"move") => Promise<boolean>}} props `onPending(true)` while an edited
+ *   result isn't saved; `onOpenChange(true)` while a result is shown. `card` (Skill Mall): the coach also says whether
+ *   the story fits that card, and suggests better cards, which `onUseCard` adds to the story (or moves it to).
  */
-export default function SimpleCoach({ storyId, text, autoStart = false, onSave, onPending, onOpenChange, hasFinal }) {
+export default function SimpleCoach({ storyId, text, autoStart = false, onSave, onPending, onOpenChange, hasFinal, card = null, tags = [], onUseCard }) {
   const { aiUsage, user } = useUser();
   const now = useNow(1000);
   const [busySince, setBusySince] = useState(null);
@@ -56,7 +59,7 @@ export default function SimpleCoach({ storyId, text, autoStart = false, onSave, 
       setError(null);
       setLastStyle(style);
       try {
-        const res = await api(`/api/stories/${encodeURIComponent(storyId)}/rephrase`, { method: "POST", body: { text, ...(style ? { style } : {}) }, timeoutMs: 60_000, redirectOn401: false });
+        const res = await api(`/api/stories/${encodeURIComponent(storyId)}/rephrase`, { method: "POST", body: { text, ...(style ? { style } : {}), ...(card ? { card } : {}) }, timeoutMs: 60_000, redirectOn401: false });
         setResult(res.rephrase);
         setTitle(res.rephrase.title);
         setDraft(res.rephrase.draft);
@@ -67,7 +70,7 @@ export default function SimpleCoach({ storyId, text, autoStart = false, onSave, 
         setBusySince(null);
       }
     },
-    [storyId, text]
+    [storyId, text, card]
   );
 
   useEffect(() => {
@@ -152,6 +155,8 @@ export default function SimpleCoach({ storyId, text, autoStart = false, onSave, 
             </div>
           ) : null}
 
+          <CardFit fit={result.fit} tips={result.cardTips} tags={tags} onUseCard={onUseCard} />
+
           {result.newClaims.length ? (
             <Alert tone="warning" compact title="Check these before you save" className="break-anywhere">
               They aren&apos;t in your words: {result.newClaims.map((c) => `“${c}”`).join(", ")}. Keep them only if they&apos;re true, or edit them out of the draft.
@@ -191,5 +196,69 @@ export default function SimpleCoach({ storyId, text, autoStart = false, onSave, 
         </div>
       ) : null}
     </section>
+  );
+}
+
+/**
+ * Skill Mall card fit: "Good fit for Leadership", or "This sounds more like Conflict" with [Move to Conflict] and
+ * [Also add to Conflict]; with no card, the cards this story fits. Plus tips for a stronger answer for the card.
+ */
+function CardFit({ fit, tips, tags, onUseCard }) {
+  const [busyKey, setBusyKey] = useState(null);
+  if (!fit || (!fit.card && !fit.best?.length)) return null;
+  const label = fit.card ? storyTagLabel(fit.card) : null;
+  const others = (fit.best ?? []).filter((k) => k !== fit.card && !tags.includes(k));
+  const use = async (key, mode) => {
+    if (!onUseCard) return;
+    setBusyKey(`${mode}:${key}`);
+    await onUseCard(key, mode);
+    setBusyKey(null);
+  };
+  const tone = fit.verdict === "fits" ? "border-success/40 bg-success-soft" : fit.verdict === "no" ? "border-warning/40 bg-warning-soft" : "border-border bg-surface-2";
+  return (
+    <div className={`rounded-sm border p-3 text-[15px] ${tone}`} data-testid="rephrase-fit">
+      <p className="font-semibold">
+        {fit.card
+          ? fit.verdict === "fits"
+            ? `Good fit for ${label}.`
+            : fit.verdict === "no"
+              ? others.length
+                ? `This sounds more like ${others.map(storyTagLabel).join(" or ")}.`
+                : `This doesn't show ${label} much yet.`
+              : `Partly fits ${label}.`
+          : "Skill Mall cards this story fits:"}
+      </p>
+      {fit.reason ? <p className="mt-0.5 break-anywhere">{fit.reason}</p> : null}
+      {others.length && onUseCard ? (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {others.map((k) =>
+            fit.card ? (
+              <span key={k} className="flex flex-wrap gap-2">
+                <Button variant="secondary" onClick={() => use(k, "move")} loading={busyKey === `move:${k}`} disabled={Boolean(busyKey)}>
+                  Move to {storyTagLabel(k)}
+                </Button>
+                <Button variant="text" onClick={() => use(k, "add")} loading={busyKey === `add:${k}`} disabled={Boolean(busyKey)}>
+                  Also add to {storyTagLabel(k)}
+                </Button>
+              </span>
+            ) : (
+              <Button key={k} variant="secondary" onClick={() => use(k, "add")} loading={busyKey === `add:${k}`} disabled={Boolean(busyKey)}>
+                Add to {storyTagLabel(k)}
+              </Button>
+            )
+          )}
+        </div>
+      ) : null}
+      {tips?.length ? (
+        <div className="mt-2">
+          <p className="font-semibold">Tips for a stronger {label} answer:</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-5">
+            {tips.map((t) => (
+              <li key={t} className="break-anywhere">{t}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </div>
   );
 }

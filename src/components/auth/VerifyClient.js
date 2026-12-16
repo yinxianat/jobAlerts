@@ -27,7 +27,7 @@ const posted = new Set();
 function destination(res) {
   if (res?.needsSetup) return "/setup-account";
   const safe = safeNextPath(res?.next);
-  return safe || (res?.next === "/setup-account" ? "/setup-account" : "/today");
+  return safe || (res?.next === "/setup-account" ? "/setup-account" : "/mall");
 }
 
 /**

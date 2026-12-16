@@ -57,7 +57,7 @@ export default function AdminPortal({ initialTab, initialParams = {} }) {
   };
 
   if (!(user?.isAdmin || user?.role === "ADMIN")) {
-    return <FullPageError title="This area is for admins." body="Your account doesn't have admin access." primary={{ label: "Go to Today", href: "/today" }} icon="shield" />;
+    return <FullPageError title="This area is for admins." body="Your account doesn't have admin access." primary={{ label: "Go to Skill Mall", href: "/mall" }} icon="shield" />;
   }
   const Panel = PANELS[tab];
   return (

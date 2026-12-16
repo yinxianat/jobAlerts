@@ -27,13 +27,13 @@ export default class ErrorBoundary extends Component {
     return (
       <div role="alert" className="mx-auto max-w-[480px] px-4 py-10 text-center">
         <h2 className="text-[20px] font-semibold">Something went wrong on this page.</h2>
-        <p className="mt-2 text-muted">Your jobs and companies are safe. Try again, or go back to Today.</p>
+        <p className="mt-2 text-muted">Your stories, jobs and companies are safe. Try again, or go back to the Skill Mall.</p>
         <div className="mt-5 flex flex-col justify-center gap-2 sm:flex-row">
           <button type="button" onClick={() => this.setState({ hasError: false })} className="min-h-[44px] rounded-md bg-accent px-4 font-semibold text-accent-fg">
             Try again
           </button>
-          <Link href="/today" className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-border px-4 font-semibold text-text no-underline">
-            Go to Today
+          <Link href="/mall" className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-border px-4 font-semibold text-text no-underline">
+            Go to Skill Mall
           </Link>
         </div>
       </div>

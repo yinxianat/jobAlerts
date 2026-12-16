@@ -15,6 +15,7 @@ import Link from "next/link";
 import { api } from "#lib/client/api.js";
 import { useApi, useStoredState } from "#lib/client/hooks.js";
 import { STORY_VIEW_STORAGE } from "#lib/stories/rephrase-shared.js";
+import { isStoryTag, storyTagLabel } from "#lib/catalog/stories.js";
 import { STAR_FIELDS, STORY_LIMITS } from "#lib/stories/validate.js";
 import { isDirty, toForm, toPatch, validateForm, yearOptions } from "#lib/stories/form.js";
 import Alert from "@/components/ui/Alert.js";
@@ -52,10 +53,11 @@ function NotFound() {
 const VIEW_OPTIONS = [{ value: "simple", label: "Simple" }, { value: "full", label: "Full (STAR)" }];
 
 /**
- * @param {{id:string, autoPolish?:boolean, autoRephrase?:boolean}} props from quick capture: `autoPolish` starts a
- *   STAR draft (Full view), `autoRephrase` starts the simple coach (Simple view)
+ * @param {{id:string, autoPolish?:boolean, autoRephrase?:boolean, card?:string|null}} props from quick capture:
+ *   `autoPolish` starts a STAR draft (Full view), `autoRephrase` starts the simple coach (Simple view). `card` (from
+ *   the Skill Mall) is the card the coach checks the story against; otherwise the story's first tag.
  */
-export default function StoryEditor({ id, autoPolish = false, autoRephrase = false }) {
+export default function StoryEditor({ id, autoPolish = false, autoRephrase = false, card = null }) {
   const path = `/api/stories/${encodeURIComponent(id)}`;
   const { status, data, error, refresh } = useApi(path);
   const { toast } = useToast();
@@ -163,6 +165,16 @@ export default function StoryEditor({ id, autoPolish = false, autoRephrase = fal
     if (STAR_FIELDS.some((k) => f[k])) setStarOpen(true);
   }
 
+  // Skill Mall: put the story under another card (add its tag), or move it there (replace the checked card's tag).
+  async function useCard(key, mode) {
+    const current = coachCard;
+    const base = mode === "move" ? form.tags.filter((t) => t !== current) : form.tags;
+    const tags = [key, ...base.filter((t) => t !== key)].slice(0, STORY_LIMITS.tags);
+    const ok = await save(null, { tags });
+    if (ok) toast({ message: mode === "move" ? `Moved to ${storyTagLabel(key)}.` : `Added to ${storyTagLabel(key)}.`, tone: "success" });
+    return ok;
+  }
+
   async function doDelete() {
     setDeleting(true);
     setDeleteError(null);
@@ -180,6 +192,8 @@ export default function StoryEditor({ id, autoPolish = false, autoRephrase = fal
     toast({ message: "Story deleted." });
     leave("/stories");
   }
+
+  const coachCard = isStoryTag(card) ? card : (saved?.tags ?? []).find(isStoryTag) ?? null;
 
   if (status === "error" && !data) {
     if (error?.code === "not_found") return <NotFound />;
@@ -288,7 +302,21 @@ export default function StoryEditor({ id, autoPolish = false, autoRephrase = fal
             onPending={onCoachPending}
             onOpenChange={onCoachOpen}
             onSave={(fields) => save(null, fields)}
+            card={coachCard}
+            tags={form.tags}
+            onUseCard={useCard}
           />
+        ) : null}
+
+        {!full && saved.tags.length ? (
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[15px]" data-testid="story-cards">
+            <span className="text-muted">Skill Mall cards:</span>
+            {saved.tags.map((t) => (
+              <Link key={t} href={`/mall/${encodeURIComponent(t)}`} className="font-semibold">
+                {storyTagLabel(t)}
+              </Link>
+            ))}
+          </p>
         ) : null}
 
         {/* While the coach's draft is open and there's no final version yet, one draft box is enough. */}

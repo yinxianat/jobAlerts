@@ -9,7 +9,7 @@ import { EMAIL_MAX, PASSWORD_MAX } from "#lib/limits.js";
 /**
  * POST {identifier, password, next?} -> 200 {ok, user, next} + session cookie.
  * 401 invalid_credentials · 423 account_locked {retryAfter} · 403 account_disabled (only after a correct password) · 429.
- * `next` is validated here; anything unsafe becomes /today (SEC-11). The per-identifier limit
+ * `next` is validated here; anything unsafe becomes /mall (SEC-11). The per-identifier limit
  * lives in `login()`: failures only, after the known-network exemption (R2-17).
  */
 export const POST = withErrorHandling(async (request) => {

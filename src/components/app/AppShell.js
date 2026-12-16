@@ -22,7 +22,7 @@ export default function AppShell({ children }) {
         <OfflineBanner />
         <header className="sticky top-0 z-20 border-b border-border bg-bg/90 backdrop-blur safe-top lg:hidden">
           <div className="mx-auto flex min-h-[52px] max-w-[1120px] items-center justify-between gap-3 px-4">
-            <Link href="/today" className="font-semibold text-text no-underline">
+            <Link href="/mall" className="font-semibold text-text no-underline">
               CareerPlans
             </Link>
             <SignedInAs className="text-right" />

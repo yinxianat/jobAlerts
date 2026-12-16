@@ -12,9 +12,9 @@ describe("next-path", () => {
       expect(safeNextPath(bad), String(bad).slice(0, 40)).toBeNull();
     }
   });
-  it("sanitizeNext falls back to Today", () => {
-    expect(DEFAULT_NEXT).toBe("/today");
-    expect(sanitizeNext("//evil")).toBe("/today");
+  it("sanitizeNext falls back to the home (Skill Mall)", () => {
+    expect(DEFAULT_NEXT).toBe("/mall");
+    expect(sanitizeNext("//evil")).toBe("/mall");
     expect(sanitizeNext("/jobs")).toBe("/jobs");
   });
   it("loginUrl carries a safe next and the reason", () => {

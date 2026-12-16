@@ -9,5 +9,6 @@ export const metadata = { title: "Story" };
 export default async function StoryPage({ params, searchParams }) {
   const { id } = await params;
   const sp = (await searchParams) || {};
-  return <StoryEditor id={id} autoPolish={sp.polish === "1"} autoRephrase={sp.rephrase === "1"} />;
+  const card = typeof sp.card === "string" ? sp.card : null; // Skill Mall: the card the coach checks against
+  return <StoryEditor id={id} autoPolish={sp.polish === "1"} autoRephrase={sp.rephrase === "1"} card={card} />;
 }

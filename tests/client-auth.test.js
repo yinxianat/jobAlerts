@@ -34,6 +34,6 @@ describe("auth request bodies", () => {
   it("after setup: onboarding only while onboardedAt is null (FE-3)", () => {
     expect(afterSetupPath({ onboardedAt: null })).toBe("/onboarding");
     expect(afterSetupPath(undefined)).toBe("/onboarding");
-    expect(afterSetupPath({ onboardedAt: "2026-11-28T10:00:00Z" })).toBe("/today");
+    expect(afterSetupPath({ onboardedAt: "2026-11-28T10:00:00Z" })).toBe("/mall");
   });
 });
