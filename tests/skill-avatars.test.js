@@ -22,6 +22,8 @@ import { buildAvatarsPrompt, skillAvatarsSchema } from "#lib/ai/prompts/skill-av
 import { makeUser, prisma, resetDb } from "./support/db.js";
 import * as listRoute from "@/app/api/stories/route.js";
 import * as samplesRoute from "@/app/api/mall/samples/route.js";
+import { HANDLERS } from "#lib/jobs/handlers/index.js";
+import { AVATARS_WORK_TYPE } from "#lib/mall/avatars.js";
 
 const ORIGIN = "http://localhost:3000";
 async function call(handler, method, { user, body } = {}) {
@@ -31,6 +33,24 @@ async function call(handler, method, { user, body } = {}) {
   return { status: res.status, body: await res.json() };
 }
 const aiUser = (extra = {}) => makeUser({ aiDailyBudgetCents: 500, ...extra });
+
+/** Run the queued mall.avatars items, as the worker would, and mark them done. */
+async function drain() {
+  const items = await prisma.workItem.findMany({ where: { type: AVATARS_WORK_TYPE, status: "QUEUED" }, orderBy: { createdAt: "asc" } });
+  const results = [];
+  for (const item of items) {
+    results.push(await HANDLERS[AVATARS_WORK_TYPE](item, { deadlineAt: Date.now() + 170_000, signal: new AbortController().signal }));
+    await prisma.workItem.update({ where: { id: item.id }, data: { status: "DONE" } });
+  }
+  return results;
+}
+/** POST, then let the worker finish; returns the saved set. */
+async function makeSet(user, body = {}) {
+  const res = await call(samplesRoute.POST, "POST", { user, body });
+  if (res.status !== 202) return res;
+  await drain();
+  return call(samplesRoute.GET, "GET", { user });
+}
 
 const savedEnv = {};
 beforeEach(async () => {
@@ -57,8 +77,15 @@ describe("GET/POST /api/mall/samples", () => {
     const empty = await call(samplesRoute.GET, "GET", { user });
     expect(empty.body).toEqual({ set: null, profileFilled: true });
 
-    const res = await call(samplesRoute.POST, "POST", { user, body: { goal: "Become a tech lead" } });
-    expect(res.status).toBe(200);
+    const started = await call(samplesRoute.POST, "POST", { user, body: { goal: "Become a tech lead" } });
+    expect(started.status).toBe(202);
+    expect(started.body.set).toMatchObject({ status: "generating", goal: "Become a tech lead", avatars: [] });
+    // A second tap while it's being written doesn't start another job.
+    expect((await call(samplesRoute.POST, "POST", { user, body: { goal: "Become a tech lead" } })).status).toBe(202);
+    expect(await prisma.workItem.count({ where: { type: AVATARS_WORK_TYPE } })).toBe(1);
+    expect(await drain()).toEqual([{ status: "ready", people: 3 }]);
+    const res = await call(samplesRoute.GET, "GET", { user });
+    expect(res.body.set.status).toBe("ready");
     const { avatars, goal } = res.body.set;
     expect(goal).toBe("Become a tech lead");
     expect(avatars).toHaveLength(3);
@@ -71,14 +98,14 @@ describe("GET/POST /api/mall/samples", () => {
 
     const again = await call(samplesRoute.GET, "GET", { user });
     expect(again.body.set.avatars).toEqual(avatars);
-    await call(samplesRoute.POST, "POST", { user, body: {} });
+    await makeSet(user, {});
     expect((await call(samplesRoute.GET, "GET", { user })).body.set.goal).toBeNull();
     expect(await prisma.skillAvatarSet.count()).toBe(1);
   });
 
   it("is owner-scoped and needs sign-in", async () => {
     const owner = await aiUser();
-    await call(samplesRoute.POST, "POST", { user: owner, body: { goal: "Staff engineer" } });
+    await makeSet(owner, { goal: "Staff engineer" });
     const other = await aiUser();
     expect((await call(samplesRoute.GET, "GET", { user: other })).body).toEqual({ set: null, profileFilled: false });
     expect((await call(samplesRoute.GET, "GET", {})).status).toBe(401);
@@ -106,7 +133,28 @@ describe("GET/POST /api/mall/samples", () => {
     expect(blocked.body.error).toBe("avatars_daily_limit");
     const admin = await aiUser({ role: "ADMIN" });
     await seed(admin.id);
-    expect((await call(samplesRoute.POST, "POST", { user: admin, body: {} })).status).toBe(200);
+    expect((await call(samplesRoute.POST, "POST", { user: admin, body: {} })).status).toBe(202);
+  });
+
+  it("keeps the old people while a new set is written; an AI failure or a lost job shows as failed with a retry", async () => {
+    const user = await aiUser();
+    const first = (await makeSet(user, { goal: "Tech lead" })).body.set;
+    expect(first.status).toBe("ready");
+
+    // Lost job (worker crash): GET reports failed, the old people are still there.
+    await call(samplesRoute.POST, "POST", { user, body: { goal: "Manager" } });
+    await prisma.workItem.updateMany({ where: { type: AVATARS_WORK_TYPE }, data: { status: "FAILED" } });
+    const lost = (await call(samplesRoute.GET, "GET", { user })).body.set;
+    expect(lost).toMatchObject({ status: "failed", errorCode: "avatars_failed", goal: "Manager" });
+    expect(lost.avatars).toEqual(first.avatars);
+
+    // AI failure: the set is marked failed with the AI's error code.
+    await call(samplesRoute.POST, "POST", { user, body: {} });
+    await prisma.user.update({ where: { id: user.id }, data: { aiDailyBudgetCents: 0 } });
+    expect(await drain()).toEqual([{ status: "failed", people: 0 }]);
+    const failed = (await call(samplesRoute.GET, "GET", { user })).body.set;
+    expect(failed).toMatchObject({ status: "failed", errorCode: "ai_story_unavailable" });
+    expect(failed.avatars).toEqual(first.avatars);
   });
 });
 

@@ -18,7 +18,8 @@ test.describe("skill mall sample stories @ui", () => {
 
     await page.getByLabel("Your career goal (optional)").fill("Become a tech lead");
     await page.getByRole("button", { name: "Make sample stories" }).click();
-    await expect(page.getByTestId("samples-fictional")).toContainText("made-up people");
+    // The worker writes the set in the background; the page checks back until it is ready.
+    await expect(page.getByTestId("samples-fictional")).toContainText("made-up people", { timeout: 30_000 });
     const person = page.getByTestId("sample-person");
     await expect(person.getByRole("heading", { level: 2, name: "Maya R." })).toBeVisible();
     await expect(person).toContainText("Software Engineer");

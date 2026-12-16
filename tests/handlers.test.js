@@ -40,8 +40,8 @@ async function drain(types) {
 }
 
 describe("HANDLERS", () => {
-  it("covers every phase-1a work type, plus match.ai (F6) and the research types (F1–F3, phase 2)", () => {
-    expect(Object.keys(HANDLERS).sort()).toEqual(["company.facts", "company.search", "feed.generate", "maintenance.purge", "match.ai", "match.posting", "match.rescore", "match.watch", "source.check", "source.probe", "source.relink"]);
+  it("covers every phase-1a work type, plus match.ai (F6), the research types (F1–F3, phase 2) and Skill Mall sample stories", () => {
+    expect(Object.keys(HANDLERS).sort()).toEqual(["company.facts", "company.search", "feed.generate", "maintenance.purge", "mall.avatars", "match.ai", "match.posting", "match.rescore", "match.watch", "source.check", "source.probe", "source.relink"]);
   });
 });
 

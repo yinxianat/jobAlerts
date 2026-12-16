@@ -12,6 +12,7 @@ import { companySearchHandler } from "./company-search.js";
 import { companyFactsHandler } from "./company-facts.js";
 import { sourceRelinkHandler } from "./source-relink.js";
 import { feedGenerateHandler } from "./feed-generate.js";
+import { mallAvatarsHandler } from "./mall-avatars.js";
 import { setDoneHooks } from "../queue.js";
 import { finishRunsForItem } from "../../sources/runs.js";
 
@@ -29,6 +30,7 @@ export const HANDLERS = Object.freeze({
   "company.facts": companyFactsHandler, // F2 (Backend-Research)
   "source.relink": sourceRelinkHandler, // F3 (Backend-Research)
   "feed.generate": feedGenerateHandler, // Daily Questions (DQ-2, Builder-Feed)
+  "mall.avatars": mallAvatarsHandler, // Skill Mall sample stories (2026-12-16)
 });
 
 /**

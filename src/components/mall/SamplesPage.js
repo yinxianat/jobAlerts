@@ -4,14 +4,17 @@
  * STORIES"). AI-written fictional people like the user (role, skills, level, career goal). Pick a person to read
  * their stories; each story highlights the cards it shows, and "Tell my version" opens that card with the same
  * question ready. They are clearly labelled as made up.
+ * Writing a set takes a minute or two, so [Make sample stories] starts a background job and the page checks back
+ * every 3 s; the user can leave and come back.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { api } from "#lib/client/api.js";
+import { ApiError, api } from "#lib/client/api.js";
 import { useApi } from "#lib/client/hooks.js";
 import { SKILL_CARD_BY_KEY } from "#lib/catalog/skill-cards.js";
 import { useUser } from "@/components/app/UserContext.js";
 import Button from "@/components/ui/Button.js";
+import Alert from "@/components/ui/Alert.js";
 import ErrorAlert from "@/components/ui/ErrorAlert.js";
 import { TextField } from "@/components/ui/Field.js";
 import Icon from "@/components/ui/icons.js";
@@ -20,6 +23,9 @@ import Avatar from "./Avatar.js";
 import MallTabs from "./MallTabs.js";
 
 const GOAL_MAX = 200;
+/** While a set is being written: check every 3 s, for at most 5 minutes (the job itself stops at 3). */
+const POLL_MS = 3000;
+const POLL_MAX_MS = 5 * 60 * 1000;
 
 /** A card chip linking to the card. `fresh` marks a card the user hasn't started yet. */
 function CardChip({ cardKey, main = false, fresh = false }) {
@@ -108,8 +114,45 @@ export default function SamplesPage() {
   const [busy, setBusy] = useState(false);
   const [makeError, setMakeError] = useState(null);
   const [picked, setPicked] = useState(0);
+  const [dismissed, setDismissed] = useState(false);
+  const [gaveUp, setGaveUp] = useState(false);
+  const [round, setRound] = useState(0); // "Check again" after giving up starts a new round of checks
 
   const set = data?.set ?? null;
+  const working = set?.status === "generating";
+
+  useEffect(() => {
+    if (!working) return undefined;
+    let stop = false;
+    let timer;
+    const began = Date.now();
+    const tick = async () => {
+      if (stop) return;
+      if (Date.now() - began > POLL_MAX_MS) {
+        setGaveUp(true);
+        return;
+      }
+      try {
+        const res = await api("/api/mall/samples", { redirectOn401: false });
+        if (stop) return;
+        if (res.set?.status !== "generating") {
+          setData(res);
+          setPicked(0);
+          setDismissed(false);
+          return;
+        }
+      } catch {
+        // A dropped poll is not a failure: the job keeps running on the server. Check again.
+      }
+      timer = setTimeout(tick, POLL_MS);
+    };
+    timer = setTimeout(tick, POLL_MS);
+    return () => {
+      stop = true;
+      clearTimeout(timer);
+    };
+  }, [working, round, setData]);
+
   const goalValue = goal ?? set?.goal ?? "";
   const notConfigured = aiUsage?.configured === false;
   const canAi = Boolean(aiUsage) && Number(aiUsage.budgetCents) > 0 && !notConfigured;
@@ -123,10 +166,10 @@ export default function SamplesPage() {
     if (goalValue.length > GOAL_MAX) return;
     setBusy(true);
     setMakeError(null);
+    setGaveUp(false);
     try {
-      const res = await api("/api/mall/samples", { method: "POST", body: { goal: goalValue.trim() || null }, timeoutMs: 120000, redirectOn401: false });
+      const res = await api("/api/mall/samples", { method: "POST", body: { goal: goalValue.trim() || null }, redirectOn401: false });
       setData((d) => ({ ...d, set: res.set }));
-      setPicked(0);
       setGoal(null);
     } catch (err) {
       setMakeError(err);
@@ -161,7 +204,7 @@ export default function SamplesPage() {
               </p>
             ) : null}
             {canAi ? (
-              <Button type="submit" className="mt-3" loading={busy} loadingLabel="Writing sample stories…" disabled={goalValue.length > GOAL_MAX}>
+              <Button type="submit" className="mt-3" loading={busy || working} loadingLabel="Writing sample stories…" disabled={goalValue.length > GOAL_MAX}>
                 {set ? "Make new sample stories" : "Make sample stories"}
               </Button>
             ) : (
@@ -175,7 +218,21 @@ export default function SamplesPage() {
                     : "AI help isn't available on your account today. Your cards and stories still work."}
               </p>
             )}
-            {busy ? <p className="mt-2 text-[14px] text-muted" role="status">This can take up to a minute.</p> : null}
+            <div role="status" aria-live="polite">
+              {working && !gaveUp ? (
+                <p className="mt-2 text-[14px] text-muted" data-testid="samples-working">
+                  Writing your sample stories. This takes a minute or two. You can leave this page: they&apos;ll be here when you come back.
+                </p>
+              ) : null}
+            </div>
+            {working && gaveUp ? (
+              <Alert tone="warning" compact className="mt-3" title="This is taking longer than usual." action={{ label: "Check again", onClick: () => { setGaveUp(false); setRound((r) => r + 1); } }}>
+                Your sample stories may still be on the way. Check again in a minute.
+              </Alert>
+            ) : null}
+            {set?.status === "failed" && !dismissed && !makeError ? (
+              <ErrorAlert error={new ApiError({ code: set.errorCode || "avatars_failed" })} onRetry={make} onDismiss={() => setDismissed(true)} compact className="mt-3" />
+            ) : null}
             {makeError ? <ErrorAlert error={makeError} onRetry={make} onDismiss={() => setMakeError(null)} compact className="mt-3" /> : null}
           </form>
 
@@ -206,7 +263,7 @@ export default function SamplesPage() {
               </div>
               {person ? <Person key={picked} avatar={person} fresh={fresh} /> : null}
             </>
-          ) : !busy ? (
+          ) : !busy && !working ? (
             <p className="text-[15px] text-muted" data-testid="samples-empty">
               No sample stories yet. Make some to meet three people with jobs like yours and read how they answer interview questions.
             </p>
