@@ -1,38 +1,63 @@
 /**
- * Skill Mall "Sample stories" (owner request 2026-12-16, TEAM-BRIEF "SKILL MALL: SAMPLE STORIES"): up to three
- * fictional people like the user (same kind of role, skills and level; one a step ahead toward the user's goal),
- * each with the skill cards that matter most for their role and 2–3 short interview stories that show those cards.
- * Strong tier. Everything the user typed or saved (profile, goal, story titles) is fenced as untrusted data; the
- * card list and the rules are ours. The schema and a deterministic mock fixture live here too.
+ * Skill Mall "Sample stories" (owner requests 2026-12-16, TEAM-BRIEF "SKILL MALL: SAMPLE STORIES"): fictional
+ * people like the user (same kind of role, skills and level; one a step ahead toward the user's goal). Each has the
+ * cards that matter most for their role and several stories: "about" (their "tell me about yourself"), "practice"
+ * (how they practiced for interviews, in English as a second language too) and "interview" stories that show
+ * cards. Every story marks up to 4 key phrases, copied exactly from its text, that the page highlights.
+ *
+ * Three asks, one rule set:
+ * - new: 3 people, each with 1 about, 1 practice and 3 interview stories.
+ * - more_people: 2 more people, unlike the ones the user already has.
+ * - more_stories: 3 more stories for one person (1 practice, 2 interview), on cards and questions they haven't used.
+ *
+ * With the user's own description of their work (admins only, owner decision 2026-12-16), the people
+ * work in that same field and their stories are built from those systems and challenges, technical and behavioral.
+ *
+ * Strong tier. Everything the user typed or saved (profile, goal, work, story titles) and every earlier AI text we send
+ * back (names, roles, story titles) is fenced as untrusted data; the card list and the rules are ours.
  */
 import { fenceUntrusted } from "../untrusted.js";
 import { array, defineSchema, integer, object, oneOf, string } from "../schemas/dsl.js";
 import { STORY_TAGS, STORY_TAG_KEYS } from "../../catalog/stories.js";
 
 /** Bump when the rules change. */
-export const AVATARS_PROMPT_VERSION = 1;
+export const AVATARS_PROMPT_VERSION = 3;
+/** What one ask writes. */
+export const AVATAR_MODES = Object.freeze(["new", "more_people", "more_stories"]);
+/** Totals kept in one saved set. */
+export const AVATAR_TOTALS = Object.freeze({ people: 12, storiesPerPerson: 15 });
 /** Output caps. */
 export const AVATAR_CAPS = Object.freeze({
   avatars: 3, name: 40, role: 80, level: 40, bio: 300, goal: 200, forYou: 240, highlights: 4,
-  stories: 3, title: 120, question: 300, cards: 3, text: 1800, why: 300,
+  stories: 6, title: 120, question: 300, cards: 3, text: 1500, why: 300, phrases: 4, phrase: 120,
 });
-/** Input caps: profile lists, story titles, the goal. */
-export const AVATAR_INPUT = Object.freeze({ listItems: 12, item: 80, stories: 40, goal: 200 });
+/** Input caps: profile lists, story titles, the goal, the people the user already has. */
+export const AVATAR_INPUT = Object.freeze({ listItems: 12, item: 80, stories: 40, goal: 200, work: 3000, people: 12, personStories: 15 });
+/** Story kinds. */
+export const STORY_KINDS = Object.freeze(["about", "practice", "interview"]);
 /** The avatar picture's parts (components/mall/Avatar.js draws them). */
 export const AVATAR_HAIR = Object.freeze(["short", "long", "bun", "curly", "bald"]);
 export const AVATAR_EXTRA = Object.freeze(["none", "glasses", "headset", "cap"]);
 
 export const AVATAR_RULES = [
   "You are an interview coach for a software professional whose first language is not English.",
-  "Invent up to 3 FICTIONAL people who are like the user, so the user can read their interview stories and learn how someone in their kind of role talks about their work.",
+  "You write FICTIONAL people who are like the user, and their stories, so the user can learn how someone in their kind of role talks about their work and how they got ready for interviews.",
   "Rules:",
-  "1. They are made-up people. Never use a real person's name, and never name a real company, product or customer: describe employers generically (\"a mid-size payments company\", \"a large online store\").",
-  "2. Make them relevant to the user: the same kind of role and level, overlapping skills and tech stack, the same industries when given. Make one person a step ahead on the user's career goal (if a goal is given), so the user sees what that next step sounds like. Vary them a little (for example a different team or company size).",
-  "3. For each person: `name` (a short first name and last initial, diverse backgrounds), `role` (job title), `level`, `bio` (one or two sentences), `goal` (their own career goal), `forYou` (one sentence for the user: why this person is useful to read), `highlights` (the 2 to 4 skill cards that matter most for this person's role, from the card list), and `look` (picture settings).",
-  "4. `stories`: 2 or 3 each. `title` short; `question` the interview question it answers; `cards` 1 to 3 card keys the story shows, the first being the main one; `text` a first-person answer in natural spoken English with short sentences and common words, 90 to 180 words: the situation, what I did (with \"I\"), the result with a believable number, and what I learned; `why` one sentence naming the exact moment that shows the main card.",
-  "5. Across all the stories, cover the cards the user has not started yet (listed below) where they fit the role, plus the highlights.",
-  "6. Use card keys exactly as in the card list. Plain text only: no markdown, no lists, no links.",
+  "1. They are made-up people. Never use a real person's name, and never name a real employer, bank or customer: describe employers generically (\"a large retail bank\", \"a mid-size payments company\"). Technology, tool and system names (frameworks, platforms, products the user names in their work) are fine.",
+  "2. Make them relevant to the user: the same kind of role and level, overlapping skills and tech stack, the same industries when given. When writing new people, make one a step ahead on the user's career goal (if given), so the user sees what that next step sounds like. Vary them (team, company size, background; some speak English as a second language).",
+  "3. A person: `name` (a short first name and last initial, diverse backgrounds), `role` (job title), `level`, `bio` (one or two sentences), `goal` (their own career goal), `forYou` (one sentence for the user: why this person is useful to read), `highlights` (the 2 to 4 skill cards that matter most for this person's role, from the card list), `look` (picture settings) and `stories`.",
+  "4. Story kinds. `about`: their answer to \"Tell me about yourself\" (cards may be empty). `practice`: a true-to-life story of how they practiced for interviews: what they did each day or week, what was hard (for example finding the English words, being too long, sounding unsure), what they changed, and what helped; question \"How did you prepare?\" (cards may be empty). `interview`: an answer to a real interview question that shows 1 to 3 cards, the first being the main one.",
+  "5. Every story: `title` short; `question`; `text` in the first person, natural spoken English with short sentences and common words, 70 to 140 words (interview stories: the situation, what I did with \"I\", the result with a believable number, what I learned); `why` one sentence (for interview stories, the exact moment that shows the main card; for the others, what the user can copy); `phrases` 2 to 4 key phrases a learner should reuse, each copied EXACTLY, letter for letter, from that story's `text` (3 to 12 words each, no overlap).",
+  "6. Across the interview stories, cover the cards the user has not started yet (listed below) where they fit the role, plus the person's highlights. Don't repeat a question the person already answered.",
+  "7. If the user describes their work (the user_work block), every person works in that same field, on the same kind of product, systems, stack, environments and processes, so the user can borrow their stories. Before writing, think through the strongest story situations that work offers, technical ones (design, debugging, migrations, performance, security fixes, logging and monitoring, messaging, deployment, testing) and behavioral ones (tight deadlines, trade-offs, working without production access, coordinating with other teams and testers, owning a defect, disagreeing about an approach, mentoring), and give each person different situations so stories don't repeat. Give the people different roles in that field (for example backend, front end, batch and platform, tools). Make the stories concrete with the systems and tools named there; invent believable details such as numbers, incidents and timelines, but keep them realistic for that field. Mix technical and behavioral interview stories for each person.",
+  "8. Use card keys exactly as in the card list. Plain text only: no markdown, no lists, no links.",
 ].join("\n");
+
+const ASK = {
+  new: "Write 3 new people. Each has exactly 5 stories: 1 about, 1 practice, then 3 interview stories. Answer as {\"avatars\": [...]}.",
+  more_people: "Write 2 more people, different from the people the user already has (in the existing_people block: different names, and a different angle such as team, company size or background). Each has exactly 5 stories: 1 about, 1 practice, then 3 interview stories. Answer as {\"avatars\": [...]}.",
+  more_stories: "Write 3 more stories for the one person in the person block, in their voice and consistent with their bio: 1 practice story about another part of how they practiced, then 2 interview stories on cards and questions they haven't used yet (their existing story titles and questions are in the block). Answer as {\"stories\": [...]}.",
+};
 
 function list(values) {
   return (Array.isArray(values) ? values : [])
@@ -44,15 +69,19 @@ function list(values) {
 
 /**
  * @param {{
+ *   mode?:"new"|"more_people"|"more_stories",
  *   profile:{titles?:string[], skills?:string[], seniorities?:string[], roleFamilies?:string[]}|null,
  *   prefs:{techStack?:string[], level?:string|null, roles?:string[], industries?:string[]}|null,
  *   goal:string|null,
+ *   work?:string|null,
  *   stories:Array<{title:string, tags:string[]}>,
  *   gaps:string[],
+ *   people?:Array<{name:string, role:string}>,
+ *   person?:{name:string, role:string, level:string, bio:string, goal:string, stories:Array<{title:string, question:string}>}|null,
  * }} input
  * @returns {{system:string, messages:Array<{role:"user", content:string}>}}
  */
-export function buildAvatarsPrompt({ profile, prefs, goal, stories, gaps }) {
+export function buildAvatarsPrompt({ mode = "new", profile, prefs, goal, work = null, stories, gaps, people = [], person = null }) {
   const about = [
     ["Job titles", list(profile?.titles)],
     ["Role families", list(profile?.roleFamilies)],
@@ -67,15 +96,25 @@ export function buildAvatarsPrompt({ profile, prefs, goal, stories, gaps }) {
     .join("\n");
   const items = [{ label: "about_user", text: about || "The user hasn't filled in a profile. Assume a software engineer." }];
   if (goal) items.push({ label: "career_goal", text: goal.slice(0, AVATAR_INPUT.goal) });
+  if (work) items.push({ label: "user_work", text: work.slice(0, AVATAR_INPUT.work) });
   const titles = stories.slice(0, AVATAR_INPUT.stories).map((s) => `- ${s.title} [${s.tags.filter((t) => STORY_TAG_KEYS.includes(t)).join(", ")}]`);
   if (titles.length) items.push({ label: "user_story_titles", text: titles.join("\n") });
+  if (mode === "more_people" && people.length) {
+    items.push({ label: "existing_people", text: people.slice(0, AVATAR_INPUT.people).map((p) => `- ${p.name}, ${p.role}`).join("\n") });
+  }
+  if (mode === "more_stories" && person) {
+    const done = person.stories.slice(0, AVATAR_INPUT.personStories).map((s) => `- ${s.title} (${s.question})`).join("\n");
+    items.push({ label: "person", text: `Name: ${person.name}\nRole: ${person.role}\nLevel: ${person.level}\nBio: ${person.bio}\nGoal: ${person.goal}\nStories so far:\n${done}` });
+  }
   const fence = fenceUntrusted(items);
 
   const cards = STORY_TAGS.map((t) => `- ${t.key}: ${t.label}`).join("\n");
   const ask = [
+    `Mode: ${mode}. ${ASK[mode] ?? ASK.new}`,
     `Card list (key: name):\n${cards}`,
     `Cards the user has not started yet: ${gaps.length ? gaps.join(", ") : "none"}`,
-    goal ? "The user's career goal is in the career_goal block." : "The user gave no career goal: make one person a step ahead in the same track.",
+    goal ? "The user's career goal is in the career_goal block." : "The user gave no career goal: make one new person a step ahead in the same track.",
+    work ? "The user described their work in the user_work block: the people work in that field (rule 7)." : "The user didn't describe their work: use their profile.",
     "About the user is in the data blocks.",
   ].join("\n\n");
   return { system: `${AVATAR_RULES}\n\n${fence.rule}`, messages: [{ role: "user", content: `${ask}\n\n${fence.data}` }] };
@@ -90,11 +129,13 @@ const look = object({
 });
 
 const story = object({
+  kind: oneOf(STORY_KINDS),
   title: string({ max: AVATAR_CAPS.title }),
   question: string({ max: AVATAR_CAPS.question }),
   cards: array(oneOf(STORY_TAG_KEYS), { max: AVATAR_CAPS.cards }),
   text: string({ max: AVATAR_CAPS.text }),
   why: string({ max: AVATAR_CAPS.why }),
+  phrases: array(string({ max: AVATAR_CAPS.phrase }), { max: AVATAR_CAPS.phrases }),
 });
 
 const avatar = object({
@@ -110,53 +151,107 @@ const avatar = object({
 });
 
 /**
- * Mock fixture: three people whose role is the user's first job title (or "Software Engineer"), whose stories
- * cover the first not-started cards, and the third of whom has the user's goal.
+ * Keep a story only if it has text; an interview story needs a card. Phrases must appear in the text exactly (the
+ * page highlights them), at most 4, without overlaps.
+ * @param {object} s
+ * @returns {object|null}
+ */
+export function cleanStory(s) {
+  const text = String(s.text ?? "").trim();
+  const cards = [...new Set(s.cards ?? [])];
+  if (!text || (s.kind === "interview" && !cards.length)) return null;
+  const phrases = [];
+  const taken = [];
+  for (const raw of s.phrases ?? []) {
+    const p = String(raw ?? "").trim();
+    const at = p.length >= 3 ? text.indexOf(p) : -1;
+    if (at < 0 || phrases.includes(p) || taken.some(([a, b]) => at < b && a < at + p.length)) continue;
+    phrases.push(p);
+    taken.push([at, at + p.length]);
+  }
+  return { ...s, text, cards, phrases: phrases.slice(0, AVATAR_CAPS.phrases) };
+}
+
+/** Build a short sample text with known key phrases (mock fixture). */
+function mockStory(kind, card, n, name) {
+  const lines = {
+    about: ["I'm a backend engineer with six years of experience.", "Right now I own the payments service at a mid-size online store.", "What I enjoy most is making slow systems fast."],
+    practice: ["Every morning I practiced one answer out loud for ten minutes.", "At first my answers were too long, so I used a timer.", "I wrote down the phrases I kept forgetting and said them again the next day."],
+    interview: ["Our checkout service slowed down every Friday.", "I looked at the logs and found one slow query.", "I proposed a fix, and the team agreed.", "Latency went down by 40%.", "I learned to measure first."],
+  }[kind];
+  const phrases = { about: ["What I enjoy most is"], practice: ["I practiced one answer out loud", "so I used a timer"], interview: ["I looked at the logs", "I learned to measure first"] }[kind];
+  return {
+    kind,
+    title: kind === "interview" ? `${name}'s ${card} story ${n}` : kind === "about" ? `About ${name}` : `How ${name} practiced ${n}`,
+    question: kind === "about" ? "Tell me about yourself." : kind === "practice" ? "How did you prepare?" : "Tell me about a time you made a hard call.",
+    cards: kind === "interview" ? [card] : [],
+    text: lines.join(" "),
+    why: kind === "interview" ? "The moment they proposed the fix shows the main card." : "A short daily habit you can copy.",
+    phrases,
+  };
+}
+
+/**
+ * Mock fixture: people whose role is the user's first job title (or "Software Engineer"), stories covering the
+ * first not-started cards; in `new` mode the third person has the user's goal; `more_stories` adds 3 stories.
  * @param {string} all the flattened prompt
  */
 function avatarsMockFrom(all) {
   const text = String(all);
   const block = (label) => (text.match(new RegExp(`<data_[0-9a-f]{16} label="${label}">\\n([\\s\\S]*?)\\n</data_[0-9a-f]{16}>`)) ?? [])[1] ?? "";
+  const mode = (text.match(/Mode: (new|more_people|more_stories)\./) ?? [])[1] ?? "new";
   const role = (block("about_user").match(/Job titles: ([^,\n]+)/) ?? [])[1]?.trim() || "Software Engineer";
   const goal = block("career_goal").trim();
+  const work = block("user_work").trim();
+  const field = work ? work.split(/[.\n]/)[0].trim().slice(0, 60) : "";
   const gaps = ((text.match(/Cards the user has not started yet: (.+)/) ?? [])[1] ?? "").split(", ").filter((k) => STORY_TAG_KEYS.includes(k));
   const pool = gaps.length ? gaps : ["leadership", "conflict", "ownership"];
   const pick = (i) => pool[i % pool.length];
-  const person = (i, name, extra) => ({
+  if (mode === "more_stories") {
+    const name = (block("person").match(/Name: (.+)/) ?? [])[1]?.trim() || "Them";
+    const done = (block("person").match(/^- /gm) ?? []).length;
+    return { stories: [mockStory("practice", null, done + 1, name), mockStory("interview", pick(done), done + 2, name), mockStory("interview", pick(done + 1), done + 3, name)] };
+  }
+  const names = mode === "more_people" ? ["Kenji W.", "Amara O."] : ["Maya R.", "Tomás L.", "Priya S."];
+  const offset = mode === "more_people" ? 3 : 0;
+  const person = (i, name) => ({
     name,
     role: i === 2 ? `Senior ${role}` : role,
     level: i === 2 ? "A step ahead" : "Same level as you",
-    bio: `${name} builds backend services at a mid-size online store.`,
+    bio: field ? `${name} works on ${field}, like you.` : `${name} builds backend services at a mid-size online store.`,
     goal: i === 2 && goal ? goal : "Grow into a tech lead role.",
     forYou: i === 2 ? "A step ahead on the path you want." : "Works like you, in a similar team.",
-    highlights: [pick(i), pick(i + 1)],
-    look: { skin: i + 1, hair: AVATAR_HAIR[i], hairColor: i + 1, shirt: i + 2, extra: AVATAR_EXTRA[i + 1] },
-    stories: [0, 1].map((j) => ({
-      title: `${name}'s ${pick(i + j)} story`,
-      question: "Tell me about a time you made a hard call.",
-      cards: [pick(i + j)],
-      text: `Our checkout service slowed down every Friday. I looked at the logs and found one slow query. I proposed a fix, and the team agreed. Latency went down by 40%. I learned to measure first.${extra}`,
-      why: "The moment they proposed the fix shows the main card.",
-    })),
+    highlights: [pick(i + offset), pick(i + offset + 1)],
+    look: { skin: ((i + offset) % 6) + 1, hair: AVATAR_HAIR[(i + offset) % 5], hairColor: ((i + offset) % 5) + 1, shirt: ((i + offset + 1) % 6) + 1, extra: AVATAR_EXTRA[(i + offset + 1) % 4] },
+    stories: [mockStory("about", null, 1, name), mockStory("practice", null, 1, name), ...[0, 1, 2].map((j) => mockStory("interview", pick(i + offset + j), j + 1, name))],
   });
-  return { avatars: [person(0, "Maya R.", ""), person(1, "Tomás L.", ""), person(2, "Priya S.", "")] };
+  return { avatars: names.map((n, i) => person(i, n)) };
 }
 
-const base = defineSchema({
+const peopleBase = defineSchema({
   name: "skill-avatars",
-  version: 1,
+  version: 2,
   root: object({ avatars: array(avatar, { max: AVATAR_CAPS.avatars }) }),
   refine(value, errors) {
     value.avatars = value.avatars
-      .map((a) => ({
-        ...a,
-        highlights: [...new Set(a.highlights)],
-        stories: a.stories.map((s) => ({ ...s, text: s.text.trim(), cards: [...new Set(s.cards)] })).filter((s) => s.text && s.cards.length),
-      }))
+      .map((a) => ({ ...a, highlights: [...new Set(a.highlights)], stories: a.stories.map(cleanStory).filter(Boolean) }))
       .filter((a) => a.name.trim() && a.stories.length);
     if (!value.avatars.length) errors.push("$.avatars: at least one person with a story is needed");
   },
   mock: { avatars: [] },
 });
-/** `{avatars:[{name, role, level, bio, goal, forYou, highlights, look, stories:[{title, question, cards, text, why}]}]}` */
-export const skillAvatarsSchema = Object.freeze({ ...base, mockFrom: avatarsMockFrom });
+/** `{avatars:[{name, role, level, bio, goal, forYou, highlights, look, stories:[{kind, title, question, cards, text, why, phrases}]}]}` */
+export const skillAvatarsSchema = Object.freeze({ ...peopleBase, mockFrom: avatarsMockFrom });
+
+const storiesBase = defineSchema({
+  name: "skill-avatar-stories",
+  version: 1,
+  root: object({ stories: array(story, { max: AVATAR_CAPS.stories }) }),
+  refine(value, errors) {
+    value.stories = value.stories.map(cleanStory).filter(Boolean);
+    if (!value.stories.length) errors.push("$.stories: at least one story is needed");
+  },
+  mock: { stories: [] },
+});
+/** `{stories:[{kind, title, question, cards, text, why, phrases}]}` (more_stories) */
+export const skillAvatarStoriesSchema = Object.freeze({ ...storiesBase, mockFrom: avatarsMockFrom });

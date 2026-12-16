@@ -844,9 +844,11 @@ model SkillSample {
 model SkillAvatarSet {
   userId    String   @id
   goal      String? // the career goal the user typed, ≤ 200, fenced as untrusted data in the prompt
+  work      String? // the user's description of their work (product, systems, tools, challenges), ≤ 3000, fenced
   avatars   Json     @default("[]") // [{name, role, level, bio, goal, look, stories:[{title, question, cards, text, why}]}]
   status    String   @default("ready") // "generating" (a mall.avatars work item is making a new set) | "ready" | "failed"
   errorCode String? // why the last attempt failed (a catalog code), shown with a retry
+  job       Json? // the ask being written: {mode: "new"|"more_people"|"more_stories", personId?}
   createdAt DateTime @default(now())
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 }

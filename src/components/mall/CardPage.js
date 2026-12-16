@@ -42,7 +42,7 @@ export function phraseCloze(en, label) {
   return `${label}: ${cloze}`;
 }
 
-function useCanSpeak() {
+export function useCanSpeak() {
   const [can, setCan] = useState(false);
   useEffect(() => {
     queueMicrotask(() => setCan(canSpeakAloud()));
@@ -60,7 +60,7 @@ function Section({ title, children, testId, id }) {
 }
 
 /** Listen and Save for one phrase or word; saving puts it in My phrases with its meaning. */
-function PhraseRow({ en, sub, help, note, saved, onSaved, canSpeak }) {
+export function PhraseRow({ en, sub, help, note, saved, onSaved, canSpeak }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   async function save() {
