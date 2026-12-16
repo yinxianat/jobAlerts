@@ -17,7 +17,7 @@ export const STORY_PAGE_SIZE = 50;
 
 const NOT_FOUND = "This story doesn't exist or was deleted.";
 const ORDER = [{ pinned: "desc" }, { updatedAt: "desc" }, { id: "desc" }];
-const LIST_SELECT = { id: true, title: true, originalText: true, questionText: true, tags: true, questionKinds: true, status: true, pinned: true, happenedOn: true, updatedAt: true };
+const LIST_SELECT = { id: true, title: true, originalText: true, finalText: true, questionText: true, tags: true, questionKinds: true, status: true, pinned: true, happenedOn: true, updatedAt: true };
 
 /** @returns {FeatureError} the one 404 every story route uses */
 function notFound() {
@@ -35,6 +35,7 @@ export function storyView(s) {
     id: s.id,
     title: s.title,
     originalText: s.originalText,
+    finalText: s.finalText ?? null,
     situation: s.situation,
     task: s.task,
     action: s.action,
@@ -69,7 +70,8 @@ export function storyListItem(s) {
   return {
     id: s.id,
     title: s.title,
-    excerpt: storyExcerpt(s.originalText),
+    // The saved final version reads better on a card than rough notes (simple view, 2026-12-16).
+    excerpt: storyExcerpt(s.finalText || s.originalText),
     tags: s.tags,
     questionKinds: s.questionKinds,
     status: s.status,
@@ -86,7 +88,7 @@ function likePattern(q) {
 }
 
 /** Text columns `q` searches (besides skills). Fixed identifiers, never user input. */
-const SEARCH_COLUMNS = ["title", "originalText", "questionText", ...STAR_FIELDS, "impact", "workplace", "roleAtTime"];
+const SEARCH_COLUMNS = ["title", "originalText", "finalText", "questionText", ...STAR_FIELDS, "impact", "workplace", "roleAtTime"];
 
 // One parameterised ILIKE query: Prisma's `contains` passes % and _ through as wildcards, and it
 // has no case-insensitive substring match on a text[] (skills). A user has ≤ 300 stories, so

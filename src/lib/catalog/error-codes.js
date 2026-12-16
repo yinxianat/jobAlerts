@@ -21,6 +21,7 @@ export const FEATURE_CODES = Object.freeze({
   answer_limit: { status: 409, message: "This story has 30 saved answers, the most allowed. Delete one you no longer need to add another." },
   coach_daily_limit: { status: 429, message: "You've used today's coach requests. You can continue tomorrow. Your answers are saved." },
   practice_daily_limit: { status: 429, message: "You've used today's English coach requests. You can keep practicing what you have, and ask again tomorrow." },
+  rephrase_daily_limit: { status: 429, message: "You've used today's 30 AI rephrases. Your words are still here: you can edit and save them yourself, and rephrase again tomorrow." },
   practice_changed: { status: 409, message: "Your English version changed since you checked. Check again to save your score." },
   phrase_limit: { status: 409, message: "You have 500 saved phrases, the most allowed. Delete some you know well to add more." },
   story_limit: { status: 409, message: "You have 300 stories, the most allowed. Delete one you no longer need to add another." },

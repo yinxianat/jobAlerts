@@ -211,7 +211,7 @@ export function validateStoryCreate(body) {
 /**
  * Validate an edit (PATCH /api/stories/:id). Only keys present in `body` are changed. A cleared
  * title comes back as `title: null`, which the service replaces with one derived from the text.
- * @param {object} body any SB-2 user field: title, originalText, situation, task, action, result,
+ * @param {object} body any SB-2 user field: title, originalText, finalText (simple view), situation, task, action, result,
  *   impact, happenedOn, workplace, roleAtTime, tags, questionKinds, skills, status, pinned, promptKey
  * @param {{now?:Date, allowEmptyText?:boolean}} [options] `now` is a test seam for the "not in the future"
  *   check. `allowEmptyText` (DQ-3) lets `originalText` be "" (the service then requires a question).
@@ -228,6 +228,7 @@ export function validateStoryPatch(body, { now = new Date(), allowEmptyText = fa
   }
   const texts = [
     ["title", STORY_LIMITS.title, "The title"],
+    ["finalText", STORY_LIMITS.text, "Your final version"],
     ...STAR_FIELDS.map((f) => [f, STORY_LIMITS.star, STAR_LABEL[f]]),
     ["impact", STORY_LIMITS.impact, "The impact"],
     ["workplace", STORY_LIMITS.workplace, "Where you worked"],

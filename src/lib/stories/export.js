@@ -57,6 +57,7 @@ export function formatStory(s, n) {
     ...(s.questionText
       ? block("Your answer (your own words)", s.originalText || "Not answered yet.")
       : block("Your story (your own words)", s.originalText)),
+    ...block("Final version (simple view)", s.finalText),
     ...STAR_FIELDS.flatMap((f) => block(STAR_HEADING[f], s[f])),
     ...block("Impact", s.impact),
     // Coach Q&A (2026-12-10): the user's saved answers to the coach's follow-up questions.

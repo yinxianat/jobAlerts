@@ -655,6 +655,7 @@ model Story {
   questionText     String? // set when saved from the Daily Questions feed (DQ-3); then originalText may be empty
   sourceQuestionId String?
   coachQuestions   Json? // coach Q&A (2026-12-10): follow-up questions waiting for an answer, ≤ 6 strings
+  finalText        String? // simple view (2026-12-16): the final version the user saved, usually from the AI rephrase
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
   user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)

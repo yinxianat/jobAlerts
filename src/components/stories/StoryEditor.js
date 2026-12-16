@@ -6,11 +6,15 @@
  * Fields are checked with the API's own rules before sending (src/lib/stories/form.js).
  * Story text is shown only in form controls (React text, never HTML; SB-5).
  * v2 (SB2-1, SB2-5): voice input on "Your story" and the AI story coach (StoryCoach).
+ * Simple view (owner request 2026-12-16, the default): title, your words, the AI coach's rephrase (SimpleCoach) and
+ * the final version. "Full (STAR)" shows everything. The choice is remembered per device; `?polish=1` opens Full,
+ * `?rephrase=1` opens Simple with the coach rephrasing.
  */
-import { useEffect, useId, useMemo, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useState } from "react";
 import Link from "next/link";
 import { api } from "#lib/client/api.js";
-import { useApi } from "#lib/client/hooks.js";
+import { useApi, useStoredState } from "#lib/client/hooks.js";
+import { STORY_VIEW_STORAGE } from "#lib/stories/rephrase-shared.js";
 import { STAR_FIELDS, STORY_LIMITS } from "#lib/stories/validate.js";
 import { isDirty, toForm, toPatch, validateForm, yearOptions } from "#lib/stories/form.js";
 import Alert from "@/components/ui/Alert.js";
@@ -21,7 +25,9 @@ import ErrorAlert from "@/components/ui/ErrorAlert.js";
 import { SelectField, TextArea, TextField, Toggle } from "@/components/ui/Field.js";
 import Icon from "@/components/ui/icons.js";
 import { ErrorState, FullPageError, Skeleton } from "@/components/ui/Misc.js";
+import { Segmented } from "@/components/ui/Tabs.js";
 import { useToast } from "@/components/ui/Toast.js";
+import SimpleCoach from "./SimpleCoach.js";
 import { KindToggles, StoryStatusBadge, TagPicker } from "./StoryChips.js";
 import StoryCoach from "./StoryCoach.js";
 import VoiceInput from "./VoiceInput.js";
@@ -34,7 +40,7 @@ const STAR_COPY = {
   result: { label: "Result", helper: "What happened because of it? Numbers help." },
 };
 const MONTH_OPTS = [{ value: "", label: "Month" }, ...["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"].map((m, i) => ({ value: String(i + 1).padStart(2, "0"), label: m }))];
-const FIELD_ORDER = ["title", "happenedOn", "workplace", "roleAtTime", "originalText", ...STAR_FIELDS, "impact", "skills", "tags", "questionKinds"];
+const FIELD_ORDER = ["title", "happenedOn", "workplace", "roleAtTime", "originalText", "finalText", ...STAR_FIELDS, "impact", "skills", "tags", "questionKinds"];
 const NOT_FOUND_TITLE = "This story doesn't exist or was deleted.";
 
 const counter = (value, max) => (value.length > max * 0.8 ? { text: `${value.length.toLocaleString("en-US")} / ${max.toLocaleString("en-US")}`, over: value.length > max } : undefined);
@@ -43,8 +49,13 @@ function NotFound() {
   return <FullPageError title={NOT_FOUND_TITLE} primary={{ label: "Back to stories", href: "/stories" }} />;
 }
 
-/** @param {{id:string, autoPolish?:boolean}} props `autoPolish` starts a draft once loaded (from quick capture) */
-export default function StoryEditor({ id, autoPolish = false }) {
+const VIEW_OPTIONS = [{ value: "simple", label: "Simple" }, { value: "full", label: "Full (STAR)" }];
+
+/**
+ * @param {{id:string, autoPolish?:boolean, autoRephrase?:boolean}} props from quick capture: `autoPolish` starts a
+ *   STAR draft (Full view), `autoRephrase` starts the simple coach (Simple view)
+ */
+export default function StoryEditor({ id, autoPolish = false, autoRephrase = false }) {
   const path = `/api/stories/${encodeURIComponent(id)}`;
   const { status, data, error, refresh } = useApi(path);
   const { toast } = useToast();
@@ -61,8 +72,19 @@ export default function StoryEditor({ id, autoPolish = false }) {
   const [savedStatus, setSavedStatus] = useState(null);
   const [storyMeta, setStoryMeta] = useState(null);
   const starId = useId();
+  const [storedView, setStoredView] = useStoredState(STORY_VIEW_STORAGE, "simple");
+  const [forcedView, setForcedView] = useState(autoPolish ? "full" : autoRephrase ? "simple" : null);
+  const full = (forcedView ?? storedView) === "full";
+  const chooseView = (v) => {
+    setForcedView(null);
+    setStoredView(v);
+  };
+  const [coachPending, setCoachPending] = useState(false);
+  const onCoachPending = useCallback((p) => setCoachPending(p), []);
+  const [coachOpen, setCoachOpen] = useState(false);
+  const onCoachOpen = useCallback((o) => setCoachOpen(o), []);
   const dirty = isDirty(form, saved);
-  const { dialog, leave, release } = useUnsavedGuard(dirty);
+  const { dialog, leave, release } = useUnsavedGuard(dirty || coachPending);
   const years = useMemo(() => [{ value: "", label: "Year" }, ...yearOptions().map((y) => ({ value: y, label: y }))], []);
 
   useEffect(() => {
@@ -88,26 +110,33 @@ export default function StoryEditor({ id, autoPolish = false }) {
     queueMicrotask(() => document.querySelector(`[data-field="${field}"] input, [data-field="${field}"] textarea, [data-field="${field}"] select, [data-field="${field}"] button`)?.focus());
   }
 
-  async function save(e) {
-    e?.preventDefault();
-    if (saving || !form) return;
-    const found = validateForm(form);
+  /**
+   * Save the form. `override` (the simple coach's title and final version) is merged in first.
+   * @returns {Promise<boolean>} true when saved
+   */
+  async function save(e, override) {
+    e?.preventDefault?.();
+    if (saving || !form) return false;
+    const next = override ? { ...form, ...override } : form;
+    if (override) setForm(next);
+    const found = validateForm(next);
     if (Object.keys(found).length) {
       setErrors(found);
       focusField(FIELD_ORDER.find((f) => found[f]) || Object.keys(found)[0]);
-      return;
+      return false;
     }
     setSaving(true);
     setSaveError(null);
     setErrors({});
     try {
-      const res = await api(path, { method: "PATCH", body: toPatch(form), redirectOn401: false });
+      const res = await api(path, { method: "PATCH", body: toPatch(next), redirectOn401: false });
       const f = toForm(res.story);
       setForm(f);
       setSaved(f);
       setSavedStatus(res.story.status);
       setStoryMeta(res.story);
       toast({ message: "Saved ✓", tone: "success" });
+      return true;
     } catch (err) {
       if (err.code === "not_found") {
         release();
@@ -117,6 +146,7 @@ export default function StoryEditor({ id, autoPolish = false }) {
         setErrors({ [err.field]: err.message || "Check this field." });
         focusField(err.field);
       } else setSaveError(err);
+      return false;
     } finally {
       setSaving(false);
     }
@@ -176,6 +206,10 @@ export default function StoryEditor({ id, autoPolish = false }) {
         <h1 className="min-w-0 flex-1 text-[28px] font-semibold leading-tight break-anywhere">{saved.title || "Untitled story"}</h1>
         <StoryStatusBadge status={savedStatus} />
       </div>
+      <div className="-mt-2 mb-5 flex flex-wrap items-center gap-x-3 gap-y-1" data-testid="story-view">
+        <Segmented ariaLabel="How much to show" options={VIEW_OPTIONS} value={full ? "full" : "simple"} onChange={chooseView} />
+        <p className="text-[14px] text-muted">{full ? "Every detail: STAR, skills, tags and the story coach." : "Just your words, a title and a final version."}</p>
+      </div>
 
       {gone ? (
         <Alert tone="danger" className="mb-4" action={{ label: "Back to stories", href: "/stories" }}>
@@ -195,6 +229,8 @@ export default function StoryEditor({ id, autoPolish = false }) {
           />
         </div>
 
+        {full ? (
+        <>
         <fieldset data-field="happenedOn">
           <legend className="mb-1 block text-[14px] font-semibold">When did it happen?</legend>
           <div className="grid grid-cols-2 gap-3 sm:max-w-[360px]">
@@ -212,6 +248,8 @@ export default function StoryEditor({ id, autoPolish = false }) {
             <TextField label="Your role then" value={form.roleAtTime} onChange={onText("roleAtTime")} maxLength={STORY_LIMITS.roleAtTime} error={errors.roleAtTime} placeholder="e.g. Senior engineer" />
           </div>
         </div>
+        </>
+        ) : null}
 
         <div data-field="originalText">
           {form.questionText ? (
@@ -228,7 +266,7 @@ export default function StoryEditor({ id, autoPolish = false }) {
             minHeight={180}
             maxHeightVh={70}
             error={errors.originalText}
-            helper="Rough English is fine. You can shape it below."
+            helper={full ? "Rough English is fine. You can shape it below." : "Write or speak it any way you like: rough English, Mandarin, or both."}
             counter={counter(form.originalText, STORY_LIMITS.text)}
           />
           <div className="mt-2">
@@ -239,6 +277,33 @@ export default function StoryEditor({ id, autoPolish = false }) {
               onTypeInstead={() => document.querySelector('[data-field="originalText"] textarea')?.focus()}
             />
           </div>
+        </div>
+
+        {!full && storyMeta && !gone ? (
+          <SimpleCoach
+            storyId={id}
+            text={form.originalText}
+            autoStart={autoRephrase}
+            hasFinal={Boolean(saved.finalText)}
+            onPending={onCoachPending}
+            onOpenChange={onCoachOpen}
+            onSave={(fields) => save(null, fields)}
+          />
+        ) : null}
+
+        {/* While the coach's draft is open and there's no final version yet, one draft box is enough. */}
+        <div data-field="finalText" hidden={!full && coachOpen && !form.finalText.trim()}>
+          <TextArea
+            label="Final version"
+            value={form.finalText}
+            onChange={onText("finalText")}
+            maxLength={STORY_LIMITS.text}
+            minHeight={full ? 120 : 160}
+            maxHeightVh={60}
+            error={errors.finalText}
+            helper={errors.finalText ? undefined : "The version you'd tell in an interview. The AI coach can write it for you, and you can edit it."}
+            counter={counter(form.finalText, STORY_LIMITS.text)}
+          />
         </div>
 
         {storyMeta && !gone ? (
@@ -254,6 +319,8 @@ export default function StoryEditor({ id, autoPolish = false }) {
           </section>
         ) : null}
 
+        {full ? (
+        <>
         {storyMeta && !gone ? <StoryCoach storyId={id} story={storyMeta} dirty={dirty} onStoryReplaced={replaceStory} autoStart={autoPolish} /> : null}
 
         <section className="rounded-md border border-border bg-surface">
@@ -328,6 +395,8 @@ export default function StoryEditor({ id, autoPolish = false }) {
           checked={form.ready}
           onChange={set("ready")}
         />
+        </>
+        ) : null}
 
       </div>
 

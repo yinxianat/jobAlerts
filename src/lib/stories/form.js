@@ -5,7 +5,7 @@
  */
 import { EARLIEST_YEAR, STAR_FIELDS, validateStoryPatch } from "./validate.js";
 
-const TEXT_FIELDS = ["title", "originalText", ...STAR_FIELDS, "impact", "workplace", "roleAtTime"];
+const TEXT_FIELDS = ["title", "originalText", "finalText", ...STAR_FIELDS, "impact", "workplace", "roleAtTime"];
 
 /**
  * @param {object} story the API story

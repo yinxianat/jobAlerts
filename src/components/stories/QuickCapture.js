@@ -6,10 +6,14 @@
  * error with a way out. The session-expired case doesn't auto-redirect, so typed text isn't lost.
  * v2 (SB2-1, SB2-5): voice input. With AI budget, the "AI story coach" switch is on by default: saving opens
  * the story with the coach drafting. With the switch off, the toast still offers "Make it a story with AI".
+ * Simple view (2026-12-16): in the Simple view (the default) the coach rephrases the story (`?rephrase=1`); in
+ * the Full view it drafts STAR (`?polish=1`).
  */
 import { forwardRef, useImperativeHandle, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "#lib/client/api.js";
+import { useStoredState } from "#lib/client/hooks.js";
+import { STORY_VIEW_STORAGE } from "#lib/stories/rephrase-shared.js";
 import { randomPrompt, storyTagLabel } from "#lib/catalog/stories.js";
 import { STORY_LIMITS, validateStoryCreate } from "#lib/stories/validate.js";
 import Button, { IconButton } from "@/components/ui/Button.js";
@@ -31,6 +35,8 @@ const QuickCapture = forwardRef(function QuickCapture({ prompt, onPromptChange, 
   const { toast } = useToast();
   const coach = useStoryCoachPref();
   const canPolish = coach.available;
+  const [storyView] = useStoredState(STORY_VIEW_STORAGE, "simple");
+  const simple = storyView !== "full";
   const textRef = useRef(null);
   const [text, setText] = useState("");
   const [idea, setIdea] = useState(null);
@@ -62,15 +68,21 @@ const QuickCapture = forwardRef(function QuickCapture({ prompt, onPromptChange, 
       const open = (q) => router.push(`/stories/${encodeURIComponent(id)}${q}`);
       onSaved(res?.story);
       if (id && coach.auto) {
-        toast({ message: "Saved ✓ The AI story coach is drafting a STAR version.", tone: "success" });
-        open("?polish=1");
+        toast({ message: simple ? "Saved ✓ The AI coach is rephrasing your story." : "Saved ✓ The AI story coach is drafting a STAR version.", tone: "success" });
+        open(simple ? "?rephrase=1" : "?polish=1");
         return;
       }
       toast({
         message: "Saved ✓",
         tone: "success",
         duration: canPolish ? 8000 : 5000,
-        action: id ? (canPolish ? { label: "Make it a story with AI", onClick: () => open("?polish=1") } : { label: "Shape it", onClick: () => open("") }) : undefined,
+        action: id
+          ? canPolish
+            ? simple
+              ? { label: "Rephrase with AI", onClick: () => open("?rephrase=1") }
+              : { label: "Make it a story with AI", onClick: () => open("?polish=1") }
+            : { label: "Shape it", onClick: () => open("") }
+          : undefined,
       });
     } catch (err) {
       if (err.field === "originalText") setFieldError(err.message || "Check your story and try again.");
@@ -135,7 +147,13 @@ const QuickCapture = forwardRef(function QuickCapture({ prompt, onPromptChange, 
           <Toggle
             className="mt-3"
             label="AI story coach"
-            helper={coach.on ? "After you save, the coach drafts a STAR version for you to review. Your words are kept." : "Off: your story is saved as you wrote it. You can still ask the coach later."}
+            helper={
+              coach.on
+                ? simple
+                  ? "After you save, the coach suggests a title, better wordings and a final draft for you to review. Your words are kept."
+                  : "After you save, the coach drafts a STAR version for you to review. Your words are kept."
+                : "Off: your story is saved as you wrote it. You can still ask the coach later."
+            }
             checked={coach.on}
             onChange={coach.setOn}
           />

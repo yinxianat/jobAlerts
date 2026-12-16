@@ -168,6 +168,7 @@ const COPY = {
   answer_limit: { message: "This story has 30 saved answers, the most allowed. Delete one you no longer need to add another.", tone: "warning", recovery: "dismiss" },
   coach_daily_limit: { message: "You've used today's coach requests. You can continue tomorrow. Your answers are saved.", tone: "info", recovery: "later" },
   practice_daily_limit: { message: "You've used today's English coach requests. You can keep practicing what you have, and ask again tomorrow.", tone: "info", recovery: "later" },
+  rephrase_daily_limit: { message: "You've used today's 30 AI rephrases. Your words are still here: you can edit and save them yourself, and rephrase again tomorrow.", tone: "info", recovery: "later" },
   practice_changed: { message: "Your English version changed since you checked. Check again to save your score.", tone: "info", recovery: "dismiss" },
   phrase_limit: { message: "You have 500 saved phrases, the most allowed. Delete some you know well to add more.", tone: "warning", recovery: "dismiss" },
   ai_not_configured: { message: "AI isn't set up on this server yet. The administrator needs to add the Anthropic API key.", tone: "warning", recovery: "dismiss" },

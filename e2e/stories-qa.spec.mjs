@@ -5,6 +5,11 @@ import { test, expect } from "./support/fixtures.mjs";
 const NOTES = "Our checkout service kept timing out during peak sales. I traced it to a slow query and added an index and a cache.";
 
 test.describe("coach questions @ui", () => {
+  // These cover the Full (STAR) view's coach; the Simple view is the default since 2026-12-16 (stories-simple.spec).
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("cp.storyView", "full"));
+  });
+
   test("answer a coach question, rephrase it, save it, and put it into the draft", async ({ page, user }) => {
     void user;
     await page.goto("/stories");
