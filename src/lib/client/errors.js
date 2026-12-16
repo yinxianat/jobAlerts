@@ -174,6 +174,8 @@ const COPY = {
   avatars_daily_limit: { message: "You've asked for sample stories 15 times today. You can ask for more tomorrow. Your saved people and stories are still here.", tone: "info", recovery: "later" },
   avatars_failed: { message: "We couldn't make your sample stories. Try again.", tone: "warning", recovery: "retry" },
   avatars_full: { message: "You have the most sample people and stories allowed (12 people, 15 stories each). Make a new set to start over.", tone: "info", recovery: "dismiss" },
+  avatars_busy: { message: "New sample stories are being written. Wait until they're ready, or cancel, then try again.", tone: "info", recovery: "dismiss" },
+  ai_track_unavailable: { message: "AI engineering stories are for people with an AI role or goal. Add an AI goal or skill to see them.", tone: "info", recovery: "dismiss" },
   practice_changed: { message: "Your English version changed since you checked. Check again to save your score.", tone: "info", recovery: "dismiss" },
   phrase_limit: { message: "You have 500 saved phrases, the most allowed. Delete some you know well to add more.", tone: "warning", recovery: "dismiss" },
   ai_not_configured: { message: "AI isn't set up on this server yet. The administrator needs to add the Anthropic API key.", tone: "warning", recovery: "dismiss" },

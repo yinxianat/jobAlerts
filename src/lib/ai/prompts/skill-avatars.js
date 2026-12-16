@@ -9,6 +9,8 @@
  * - new: 3 people, each with 1 about, 1 practice and 3 interview stories.
  * - more_people: 2 more people, unlike the ones the user already has.
  * - more_stories: 3 more stories for one person (1 practice, 2 interview), on cards and questions they haven't used.
+ * - redo_person: 1 new person to replace one the user wants regenerated (owner request 2026-12-16).
+ * - redo_story: 1 new story of the same kind to replace one of a person's stories.
  *
  * With the user's own description of their work (admins only, owner decision 2026-12-16), the people
  * work in that same field and their stories are built from those systems and challenges, technical and behavioral.
@@ -21,9 +23,9 @@ import { array, defineSchema, integer, object, oneOf, string } from "../schemas/
 import { STORY_TAGS, STORY_TAG_KEYS } from "../../catalog/stories.js";
 
 /** Bump when the rules change. */
-export const AVATARS_PROMPT_VERSION = 3;
+export const AVATARS_PROMPT_VERSION = 4;
 /** What one ask writes. */
-export const AVATAR_MODES = Object.freeze(["new", "more_people", "more_stories"]);
+export const AVATAR_MODES = Object.freeze(["new", "more_people", "more_stories", "redo_person", "redo_story"]);
 /** Totals kept in one saved set. */
 export const AVATAR_TOTALS = Object.freeze({ people: 12, storiesPerPerson: 15 });
 /** Output caps. */
@@ -33,6 +35,8 @@ export const AVATAR_CAPS = Object.freeze({
 });
 /** Input caps: profile lists, story titles, the goal, the people the user already has. */
 export const AVATAR_INPUT = Object.freeze({ listItems: 12, item: 80, stories: 40, goal: 200, work: 3000, people: 12, personStories: 15 });
+/** Collections: "me" = people like the user; "ai" = AI engineering, built from very hard AI interview questions. */
+export const AVATAR_TRACKS = Object.freeze(["me", "ai"]);
 /** Story kinds. */
 export const STORY_KINDS = Object.freeze(["about", "practice", "interview"]);
 /** The avatar picture's parts (components/mall/Avatar.js draws them). */
@@ -53,9 +57,21 @@ export const AVATAR_RULES = [
   "8. Use card keys exactly as in the card list. Plain text only: no markdown, no lists, no links.",
 ].join("\n");
 
+/** The AI engineering collection (owner request 2026-12-16): questions first, then stories, then the people. */
+export const AI_TRACK_RULES = [
+  "AI ENGINEERING COLLECTION. This set is about AI work, and it starts from the questions:",
+  "a. First choose very hard interview questions that senior engineers get for AI roles, spread across: integrating LLMs into real products (retrieval-augmented generation, tool use and agents, streaming, fallbacks when the model fails); evaluation and quality (eval sets, hallucinations, regression-testing prompts and models); cost and latency at scale; AI security and privacy (prompt injection, data leakage, jailbreaks, least-privilege tools, PII, model and package supply chain); monitoring AI features in production; responsible AI and governance; and hard behavioral questions about AI work (pushing back on hype, convincing leaders with evidence, an AI launch that failed, a model that was wrong in production).",
+  "b. Then write each interview story as a strong, specific answer to one of those questions, the kind that would impress a demanding interviewer: name the trade-offs, the numbers and what they would do differently.",
+  "c. Then invent the people who would tell these stories, relevant to the user: for example AI engineers, ML platform engineers, senior software engineers adding AI to existing products, and AI security engineers. Their about story says how they moved into AI work; their practice story says how they prepared for hard AI interviews.",
+  "d. Interview stories in this collection may be up to 180 words. Be technically accurate: describe real techniques correctly; never invent APIs, product features or research results.",
+  "e. If the user_work block is given, set some stories in that field, adding AI to those kinds of systems.",
+].join("\n");
+
 const ASK = {
   new: "Write 3 new people. Each has exactly 5 stories: 1 about, 1 practice, then 3 interview stories. Answer as {\"avatars\": [...]}.",
   more_people: "Write 2 more people, different from the people the user already has (in the existing_people block: different names, and a different angle such as team, company size or background). Each has exactly 5 stories: 1 about, 1 practice, then 3 interview stories. Answer as {\"avatars\": [...]}.",
+  redo_person: "Write 1 new person to replace the person in the replace block, whom the user didn't like: clearly different from them and from the people in the existing_people block (name, angle, stories), still relevant to the user. They have exactly 5 stories: 1 about, 1 practice, then 3 interview stories. Answer as {\"avatars\": [one person]}.",
+  redo_story: "Write 1 new story for the person in the person block, to replace the story in the replace block, which the user didn't like: the same kind, but a different question and situation, in the person's voice and consistent with their bio. Answer as {\"stories\": [one story]}.",
   more_stories: "Write 3 more stories for the one person in the person block, in their voice and consistent with their bio: 1 practice story about another part of how they practiced, then 2 interview stories on cards and questions they haven't used yet (their existing story titles and questions are in the block). Answer as {\"stories\": [...]}.",
 };
 
@@ -70,6 +86,7 @@ function list(values) {
 /**
  * @param {{
  *   mode?:"new"|"more_people"|"more_stories",
+ *   track?:"me"|"ai",
  *   profile:{titles?:string[], skills?:string[], seniorities?:string[], roleFamilies?:string[]}|null,
  *   prefs:{techStack?:string[], level?:string|null, roles?:string[], industries?:string[]}|null,
  *   goal:string|null,
@@ -81,7 +98,7 @@ function list(values) {
  * }} input
  * @returns {{system:string, messages:Array<{role:"user", content:string}>}}
  */
-export function buildAvatarsPrompt({ mode = "new", profile, prefs, goal, work = null, stories, gaps, people = [], person = null }) {
+export function buildAvatarsPrompt({ mode = "new", track = "me", profile, prefs, goal, work = null, stories, gaps, people = [], person = null, replace = null }) {
   const about = [
     ["Job titles", list(profile?.titles)],
     ["Role families", list(profile?.roleFamilies)],
@@ -99,10 +116,16 @@ export function buildAvatarsPrompt({ mode = "new", profile, prefs, goal, work = 
   if (work) items.push({ label: "user_work", text: work.slice(0, AVATAR_INPUT.work) });
   const titles = stories.slice(0, AVATAR_INPUT.stories).map((s) => `- ${s.title} [${s.tags.filter((t) => STORY_TAG_KEYS.includes(t)).join(", ")}]`);
   if (titles.length) items.push({ label: "user_story_titles", text: titles.join("\n") });
-  if (mode === "more_people" && people.length) {
+  if ((mode === "more_people" || mode === "redo_person") && people.length) {
     items.push({ label: "existing_people", text: people.slice(0, AVATAR_INPUT.people).map((p) => `- ${p.name}, ${p.role}`).join("\n") });
   }
-  if (mode === "more_stories" && person) {
+  if (mode === "redo_person" && replace) {
+    items.push({ label: "replace", text: `Name: ${replace.name}\nRole: ${replace.role}\nBio: ${replace.bio}` });
+  }
+  if (mode === "redo_story" && replace) {
+    items.push({ label: "replace", text: `Kind: ${replace.kind}\nTitle: ${replace.title}\nQuestion: ${replace.question}` });
+  }
+  if ((mode === "more_stories" || mode === "redo_story") && person) {
     const done = person.stories.slice(0, AVATAR_INPUT.personStories).map((s) => `- ${s.title} (${s.question})`).join("\n");
     items.push({ label: "person", text: `Name: ${person.name}\nRole: ${person.role}\nLevel: ${person.level}\nBio: ${person.bio}\nGoal: ${person.goal}\nStories so far:\n${done}` });
   }
@@ -110,14 +133,15 @@ export function buildAvatarsPrompt({ mode = "new", profile, prefs, goal, work = 
 
   const cards = STORY_TAGS.map((t) => `- ${t.key}: ${t.label}`).join("\n");
   const ask = [
-    `Mode: ${mode}. ${ASK[mode] ?? ASK.new}`,
+    `Track: ${track === "ai" ? "ai" : "me"}. Mode: ${mode}. ${ASK[mode] ?? ASK.new}`,
     `Card list (key: name):\n${cards}`,
     `Cards the user has not started yet: ${gaps.length ? gaps.join(", ") : "none"}`,
     goal ? "The user's career goal is in the career_goal block." : "The user gave no career goal: make one new person a step ahead in the same track.",
     work ? "The user described their work in the user_work block: the people work in that field (rule 7)." : "The user didn't describe their work: use their profile.",
     "About the user is in the data blocks.",
   ].join("\n\n");
-  return { system: `${AVATAR_RULES}\n\n${fence.rule}`, messages: [{ role: "user", content: `${ask}\n\n${fence.data}` }] };
+  const rules = track === "ai" ? `${AVATAR_RULES}\n\n${AI_TRACK_RULES}` : AVATAR_RULES;
+  return { system: `${rules}\n\n${fence.rule}`, messages: [{ role: "user", content: `${ask}\n\n${fence.data}` }] };
 }
 
 const look = object({
@@ -173,7 +197,7 @@ export function cleanStory(s) {
 }
 
 /** Build a short sample text with known key phrases (mock fixture). */
-function mockStory(kind, card, n, name) {
+function mockStory(kind, card, n, name, ai = false) {
   const lines = {
     about: ["I'm a backend engineer with six years of experience.", "Right now I own the payments service at a mid-size online store.", "What I enjoy most is making slow systems fast."],
     practice: ["Every morning I practiced one answer out loud for ten minutes.", "At first my answers were too long, so I used a timer.", "I wrote down the phrases I kept forgetting and said them again the next day."],
@@ -183,7 +207,7 @@ function mockStory(kind, card, n, name) {
   return {
     kind,
     title: kind === "interview" ? `${name}'s ${card} story ${n}` : kind === "about" ? `About ${name}` : `How ${name} practiced ${n}`,
-    question: kind === "about" ? "Tell me about yourself." : kind === "practice" ? "How did you prepare?" : "Tell me about a time you made a hard call.",
+    question: kind === "about" ? "Tell me about yourself." : kind === "practice" ? "How did you prepare?" : ai ? "How would you stop prompt injection in an LLM feature that can call tools?" : "Tell me about a time you made a hard call.",
     cards: kind === "interview" ? [card] : [],
     text: lines.join(" "),
     why: kind === "interview" ? "The moment they proposed the fix shows the main card." : "A short daily habit you can copy.",
@@ -199,18 +223,32 @@ function mockStory(kind, card, n, name) {
 function avatarsMockFrom(all) {
   const text = String(all);
   const block = (label) => (text.match(new RegExp(`<data_[0-9a-f]{16} label="${label}">\\n([\\s\\S]*?)\\n</data_[0-9a-f]{16}>`)) ?? [])[1] ?? "";
-  const mode = (text.match(/Mode: (new|more_people|more_stories)\./) ?? [])[1] ?? "new";
-  const role = (block("about_user").match(/Job titles: ([^,\n]+)/) ?? [])[1]?.trim() || "Software Engineer";
+  const mode = (text.match(/Mode: (new|more_people|more_stories|redo_person|redo_story)\./) ?? [])[1] ?? "new";
+  const ai = /Track: ai\./.test(text);
+  const role = ai ? "AI Engineer" : (block("about_user").match(/Job titles: ([^,\n]+)/) ?? [])[1]?.trim() || "Software Engineer";
   const goal = block("career_goal").trim();
   const work = block("user_work").trim();
   const field = work ? work.split(/[.\n]/)[0].trim().slice(0, 60) : "";
   const gaps = ((text.match(/Cards the user has not started yet: (.+)/) ?? [])[1] ?? "").split(", ").filter((k) => STORY_TAG_KEYS.includes(k));
-  const pool = gaps.length ? gaps : ["leadership", "conflict", "ownership"];
+  const pool = ai ? ["security", "system_design", "reliability"] : gaps.length ? gaps : ["leadership", "conflict", "ownership"];
   const pick = (i) => pool[i % pool.length];
+  if (mode === "redo_story") {
+    const name = (block("person").match(/Name: (.+)/) ?? [])[1]?.trim() || "Them";
+    const kind = (block("replace").match(/Kind: (about|practice|interview)/) ?? [])[1] ?? "interview";
+    return { stories: [{ ...mockStory(kind, kind === "interview" ? pick(1) : null, 9, name, ai), title: `${name}'s new ${kind} story` }] };
+  }
+  if (mode === "redo_person") {
+    const p = (i, name) => ({
+      name, role, level: "Same level as you", bio: `${name} replaced someone you didn't like.`, goal: "Grow into a tech lead role.", forYou: "A fresh angle on your work.",
+      highlights: [pick(i)], look: { skin: 3, hair: "curly", hairColor: 2, shirt: 4, extra: "glasses" },
+      stories: [mockStory("about", null, 1, name), mockStory("practice", null, 1, name), ...[0, 1, 2].map((j) => mockStory("interview", pick(i + j), j + 1, name, ai))],
+    });
+    return { avatars: [p(0, "Lena K.")] };
+  }
   if (mode === "more_stories") {
     const name = (block("person").match(/Name: (.+)/) ?? [])[1]?.trim() || "Them";
     const done = (block("person").match(/^- /gm) ?? []).length;
-    return { stories: [mockStory("practice", null, done + 1, name), mockStory("interview", pick(done), done + 2, name), mockStory("interview", pick(done + 1), done + 3, name)] };
+    return { stories: [mockStory("practice", null, done + 1, name), mockStory("interview", pick(done), done + 2, name, ai), mockStory("interview", pick(done + 1), done + 3, name, ai)] };
   }
   const names = mode === "more_people" ? ["Kenji W.", "Amara O."] : ["Maya R.", "Tomás L.", "Priya S."];
   const offset = mode === "more_people" ? 3 : 0;
@@ -223,7 +261,7 @@ function avatarsMockFrom(all) {
     forYou: i === 2 ? "A step ahead on the path you want." : "Works like you, in a similar team.",
     highlights: [pick(i + offset), pick(i + offset + 1)],
     look: { skin: ((i + offset) % 6) + 1, hair: AVATAR_HAIR[(i + offset) % 5], hairColor: ((i + offset) % 5) + 1, shirt: ((i + offset + 1) % 6) + 1, extra: AVATAR_EXTRA[(i + offset + 1) % 4] },
-    stories: [mockStory("about", null, 1, name), mockStory("practice", null, 1, name), ...[0, 1, 2].map((j) => mockStory("interview", pick(i + offset + j), j + 1, name))],
+    stories: [mockStory("about", null, 1, name), mockStory("practice", null, 1, name), ...[0, 1, 2].map((j) => mockStory("interview", pick(i + offset + j), j + 1, name, ai))],
   });
   return { avatars: names.map((n, i) => person(i, n)) };
 }

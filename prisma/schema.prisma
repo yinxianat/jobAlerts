@@ -198,7 +198,7 @@ model User {
   phraseCards    PhraseCard[]
   skillCartItems SkillCartItem[]
   skillSamples   SkillSample[]
-  skillAvatarSet SkillAvatarSet?
+  skillAvatarSets SkillAvatarSet[]
 }
 
 model Session {
@@ -842,7 +842,8 @@ model SkillSample {
 // Skill Mall "Sample stories" (owner request 2026-12-16): AI-written fictional people like the user, with their
 // stories and highlighted cards. One saved set per user; a new set replaces it.
 model SkillAvatarSet {
-  userId    String   @id
+  userId    String
+  track     String   @default("me") // "me": people like the user | "ai": AI engineering, hard AI questions (2026-12-16)
   goal      String? // the career goal the user typed, ≤ 200, fenced as untrusted data in the prompt
   work      String? // the user's description of their work (product, systems, tools, challenges), ≤ 3000, fenced
   avatars   Json     @default("[]") // [{name, role, level, bio, goal, look, stories:[{title, question, cards, text, why}]}]
@@ -851,4 +852,6 @@ model SkillAvatarSet {
   job       Json? // the ask being written: {mode: "new"|"more_people"|"more_stories", personId?}
   createdAt DateTime @default(now())
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, track])
 }

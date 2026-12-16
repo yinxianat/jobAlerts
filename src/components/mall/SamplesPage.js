@@ -10,12 +10,13 @@
  * Writing takes a minute or two, so each button starts a background job and the page checks back every 3 s; the
  * user can leave and come back. If the worker hasn't started the job after a minute, the page says so.
  */
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ApiError, api } from "#lib/client/api.js";
 import { useApi } from "#lib/client/hooks.js";
 import { SKILL_CARD_BY_KEY } from "#lib/catalog/skill-cards.js";
 import { highlightParts } from "#lib/mall/highlight.js";
+import { byRating } from "#lib/mall/rank.js";
 import { phraseKey } from "#lib/practice/shared.js";
 import { useUser } from "@/components/app/UserContext.js";
 import Alert from "@/components/ui/Alert.js";
@@ -26,6 +27,7 @@ import Icon from "@/components/ui/icons.js";
 import { ErrorState, PageHeader, Skeleton } from "@/components/ui/Misc.js";
 import Avatar from "./Avatar.js";
 import { PhraseRow, phraseCloze, useCanSpeak } from "./CardPage.js";
+import { Segmented } from "@/components/ui/Tabs.js";
 import MallTabs from "./MallTabs.js";
 
 const GOAL_MAX = 200;
@@ -54,12 +56,58 @@ function CardChip({ cardKey, main = false, fresh = false }) {
   );
 }
 
-function Story({ story, fresh, phrases }) {
+/**
+ * Like / Not for me / New version / Delete for a person or a story (owner request 2026-12-16). Liked ones move to
+ * the top, "not for me" to the bottom. Delete asks once, inline.
+ */
+function RateBar({ what, rating, onRate, onRedo, onDelete, redoing, disabled, testId }) {
+  const [confirming, setConfirming] = useState(false);
+  const chip = (on) =>
+    `inline-flex min-h-[40px] items-center gap-1.5 rounded-full border px-3 text-[14px] font-semibold disabled:opacity-50 ${
+      on ? "border-accent bg-accent-soft text-accent" : "border-border bg-surface text-text hover:bg-surface-2"
+    }`;
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2" data-testid={testId}>
+      <button type="button" className={chip(rating === 1)} aria-pressed={rating === 1} aria-label={`Like ${what}`} disabled={disabled} onClick={() => onRate(rating === 1 ? 0 : 1)}>
+        <Icon name="thumbUp" size={16} /> {rating === 1 ? "Liked" : "Like"}
+      </button>
+      <button type="button" className={chip(rating === -1)} aria-pressed={rating === -1} aria-label={`${what}: not for me`} disabled={disabled} onClick={() => onRate(rating === -1 ? 0 : -1)}>
+        <Icon name="thumbDown" size={16} /> Not for me
+      </button>
+      {onRedo ? (
+        <Button variant="text" icon="refresh" onClick={onRedo} loading={redoing} loadingLabel="Writing a new version…" disabled={disabled && !redoing} aria-label={`New version of ${what}`}>
+          New version
+        </Button>
+      ) : null}
+      {confirming ? (
+        <span className="inline-flex items-center gap-1" role="group" aria-label={`Delete ${what}?`}>
+          <span className="text-[14px]">Delete {what}?</span>
+          <Button variant="danger-text" onClick={() => { setConfirming(false); onDelete(); }} disabled={disabled}>
+            Delete
+          </Button>
+          <Button variant="text" onClick={() => setConfirming(false)}>
+            Keep
+          </Button>
+        </span>
+      ) : (
+        <Button variant="text" icon="trash" onClick={() => setConfirming(true)} disabled={disabled} aria-label={`Delete ${what}`}>
+          Delete
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function Story({ story, fresh, phrases, controls, personId }) {
   const main = story.cards[0];
   const label = SKILL_CARD_BY_KEY[main]?.label ?? (story.kind === "practice" ? "Practice" : "About me");
   return (
-    <li className="rounded-md border border-border bg-surface p-4" data-testid="sample-story" data-kind={story.kind}>
-      <h4 className="text-[17px] font-semibold">{story.title}</h4>
+    <li className={`rounded-md border border-border bg-surface p-4 ${story.rating === -1 ? "opacity-60" : ""}`} data-testid="sample-story" data-kind={story.kind} data-rating={story.rating}>
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 className="text-[17px] font-semibold">{story.title}</h4>
+        {story.rating === 1 ? <span className="text-[13px] font-semibold text-accent">Liked</span> : null}
+        {story.rating === -1 ? <span className="text-[13px] text-muted">Not for me</span> : null}
+      </div>
       <p className="mt-1 text-[14px] text-muted">Question: {story.question}</p>
       {story.cards.length ? (
         <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Cards this story shows">
@@ -111,25 +159,37 @@ function Story({ story, fresh, phrases }) {
           Tell my version
         </Button>
       ) : null}
+      {controls ? (
+        <RateBar
+          what={`"${story.title}"`}
+          rating={story.rating}
+          onRate={(r) => controls.rate(personId, story.id, r)}
+          onRedo={controls.canAi ? () => controls.redo(personId, story.id) : null}
+          onDelete={() => controls.remove(personId, story.id)}
+          redoing={controls.isRedoing(personId, story.id)}
+          disabled={controls.disabled}
+          testId="story-controls"
+        />
+      ) : null}
     </li>
   );
 }
 
-function StoryGroup({ title, stories, fresh, phrases, testId }) {
+function StoryGroup({ title, stories, fresh, phrases, testId, controls, personId }) {
   if (!stories.length) return null;
   return (
     <div data-testid={testId}>
       <h3 className="mb-2 text-[18px] font-semibold">{title}</h3>
       <ul className="space-y-3">
-        {stories.map((s, i) => (
-          <Story key={`${i}-${s.title}`} story={s} fresh={fresh} phrases={phrases} />
+        {byRating(stories).map((s) => (
+          <Story key={s.id} story={s} fresh={fresh} phrases={phrases} controls={controls} personId={personId} />
         ))}
       </ul>
     </div>
   );
 }
 
-function Person({ avatar, fresh, phrases, more }) {
+function Person({ avatar, fresh, phrases, more, controls }) {
   const first = firstName(avatar.name);
   const by = (kind) => avatar.stories.filter((s) => s.kind === kind);
   return (
@@ -145,6 +205,18 @@ function Person({ avatar, fresh, phrases, more }) {
           <p className="mt-2 text-[15px]">{avatar.bio}</p>
           {avatar.goal ? <p className="mt-1 text-[15px]"><span className="font-semibold">Goal: </span>{avatar.goal}</p> : null}
           {avatar.forYou ? <p className="mt-1 text-[15px] text-muted">{avatar.forYou}</p> : null}
+          {controls ? (
+            <RateBar
+              what={avatar.name}
+              rating={avatar.rating}
+              onRate={(r) => controls.rate(avatar.id, null, r)}
+              onRedo={controls.canAi ? () => controls.redo(avatar.id, null) : null}
+              onDelete={() => controls.remove(avatar.id, null)}
+              redoing={controls.isRedoing(avatar.id, null)}
+              disabled={controls.disabled}
+              testId="person-controls"
+            />
+          ) : null}
           {avatar.highlights?.length ? (
             <div className="mt-3">
               <p className="text-[13px] font-semibold uppercase tracking-wide text-muted">Key cards for this role</p>
@@ -157,16 +229,18 @@ function Person({ avatar, fresh, phrases, more }) {
           ) : null}
         </div>
       </div>
-      <StoryGroup title={`About ${first}`} stories={by("about")} fresh={fresh} phrases={phrases} testId="sample-about" />
-      <StoryGroup title={`How ${first} practiced`} stories={by("practice")} fresh={fresh} phrases={phrases} testId="sample-practice" />
-      <StoryGroup title="Interview stories" stories={by("interview")} fresh={fresh} phrases={phrases} testId="sample-interview" />
+      <StoryGroup title={`About ${first}`} stories={by("about")} fresh={fresh} phrases={phrases} testId="sample-about" controls={controls} personId={avatar.id} />
+      <StoryGroup title={`How ${first} practiced`} stories={by("practice")} fresh={fresh} phrases={phrases} testId="sample-practice" controls={controls} personId={avatar.id} />
+      <StoryGroup title="Interview stories" stories={by("interview")} fresh={fresh} phrases={phrases} testId="sample-interview" controls={controls} personId={avatar.id} />
       {more}
     </section>
   );
 }
 
-export default function SamplesPage() {
-  const { status, data, error, refresh, setData } = useApi("/api/mall/samples");
+/** One collection ("me" or "ai"): its own saved people, form and background job. */
+function TrackView({ track, onAllowed }) {
+  const path = `/api/mall/samples?track=${track}`;
+  const { status, data, error, refresh, setData } = useApi(path);
   const mall = useApi("/api/mall");
   const saved = useApi("/api/stories/phrases");
   const { aiUsage, user } = useUser();
@@ -188,6 +262,7 @@ export default function SamplesPage() {
   const stuck = working && set.phase === "queued" && Number(set.waitedMs) > 60_000;
   const spinning = working && !gaveUp && !stuck;
   const countRef = useRef(0); // people shown before a job finishes (to open the first new one)
+  const redoAt = useRef(null); // where a regenerated person will appear
   const shownCount = set?.avatars?.length ?? 0;
   useEffect(() => {
     countRef.current = shownCount;
@@ -205,14 +280,16 @@ export default function SamplesPage() {
         return;
       }
       try {
-        const res = await api("/api/mall/samples", { redirectOn401: false });
+        const res = await api(path, { redirectOn401: false });
         if (stop) return;
         const before = countRef.current;
         setData(res); // also refreshes "queued"/"running" and how long it has waited
         if (res.set?.status !== "generating") {
           const people = res.set?.avatars ?? [];
           // A new set opens on its first person; more people open on the first new one.
-          if (res.set?.status === "ready" && people.length && (before === 0 || people.length > before)) setPickedId(people[before]?.id ?? people[0].id);
+          if (res.set?.status === "ready" && redoAt.current != null && people[redoAt.current]) setPickedId(people[redoAt.current].id);
+          else if (res.set?.status === "ready" && people.length && (before === 0 || people.length > before)) setPickedId(people[before]?.id ?? people[0].id);
+          redoAt.current = null;
           setDismissed(false);
           return;
         }
@@ -226,7 +303,12 @@ export default function SamplesPage() {
       stop = true;
       clearTimeout(timer);
     };
-  }, [working, round, setData]);
+  }, [working, round, setData, path]);
+
+  const allowed = data?.aiTrack?.allowed;
+  useEffect(() => {
+    if (typeof allowed === "boolean") onAllowed(allowed);
+  }, [allowed, onAllowed]);
 
   const goalValue = goal ?? set?.goal ?? "";
   const workValue = user?.isAdmin ? (work ?? set?.work ?? "") : "";
@@ -236,7 +318,7 @@ export default function SamplesPage() {
   const progress = mall.data?.progress ?? {};
   const fresh = new Set(Object.keys(progress).filter((k) => (progress[k]?.level ?? 0) === 0));
   const avatars = set?.avatars ?? [];
-  const person = avatars.find((a) => a.id === pickedId) ?? avatars[0];
+  const person = avatars.find((a) => a.id === pickedId) ?? byRating(avatars)[0];
   const limits = set?.limits ?? FALLBACK_LIMITS;
   const phrases = {
     saved: new Set([...(saved.data?.phrases ?? []).map((p) => phraseKey(p.en)), ...[...savedNow].map(phraseKey)]),
@@ -244,14 +326,14 @@ export default function SamplesPage() {
     canSpeak,
   };
 
-  async function ask(mode, e) {
+  async function ask(mode, e, extra = {}) {
     e?.preventDefault?.();
     if (mode === "new" && tooLong) return;
     setBusy(mode);
     setAskError(null);
     setGaveUp(false);
     try {
-      const body = mode === "new" ? { mode, goal: goalValue.trim() || null, ...(user?.isAdmin ? { work: workValue.trim() || null } : {}) } : mode === "more_stories" ? { mode, personId: person?.id } : { mode };
+      const body = mode === "new" ? { track, mode, goal: goalValue.trim() || null, ...(user?.isAdmin ? { work: workValue.trim() || null } : {}) } : mode === "more_stories" ? { track, mode, personId: person?.id } : { track, mode, ...extra };
       const res = await api("/api/mall/samples", { method: "POST", body, redirectOn401: false });
       setData((d) => ({ ...d, set: res.set }));
       if (mode === "new") {
@@ -264,12 +346,67 @@ export default function SamplesPage() {
       setBusy(null);
     }
   }
+  const [cancelling, setCancelling] = useState(false);
+  async function cancelJob() {
+    setCancelling(true);
+    setAskError(null);
+    try {
+      setData(await api(path, { method: "DELETE", redirectOn401: false }));
+      setGaveUp(false);
+    } catch (err) {
+      setAskError({ mode: "cancel", error: err });
+    } finally {
+      setCancelling(false);
+    }
+  }
+  const workerNote = (() => {
+    const w = data?.worker;
+    if (!w) return null;
+    if (w.state === "never_seen") return "The worker service has never checked in. Start or deploy the worker service on Railway.";
+    if (w.state === "stale") return `The worker last checked in ${Math.max(1, Math.round((w.ageMs ?? 0) / 60000))} minutes ago, so it has probably stopped. Open the worker service on Railway, check its logs and restart it.`;
+    if (w.state === "waiting_for_migrations") return "The worker is waiting for a database update. Check that the web service's last deploy (prisma migrate deploy) succeeded.";
+    if (w.state === "ok") return "The worker is running, so it may be busy with other tasks. Give it a minute.";
+    return null;
+  })();
   const loadingFor = (mode, personId) => busy === mode || (spinning && job?.mode === mode && (mode !== "more_stories" || job?.personId === personId));
-  const errorFor = (mode) => (askError?.mode === mode ? <ErrorAlert error={askError.error} onRetry={() => ask(mode)} onDismiss={() => setAskError(null)} compact className="mt-3" /> : null);
+  const [editing, setEditing] = useState(false);
+  async function edit(body) {
+    setEditing(true);
+    setAskError(null);
+    try {
+      setData(await api(path, { method: "PATCH", body: { track, ...body }, redirectOn401: false }));
+    } catch (err) {
+      setAskError({ mode: "edit", error: err });
+    } finally {
+      setEditing(false);
+    }
+  }
+  const controls = {
+    canAi,
+    disabled: working || editing || Boolean(busy),
+    rate: (personId, storyId, rating) => edit({ personId, ...(storyId ? { storyId } : {}), rating }),
+    remove: (personId, storyId) => edit({ personId, ...(storyId ? { storyId } : {}), remove: true }),
+    redo: (personId, storyId) => {
+      if (storyId) return ask("redo_story", null, { personId, storyId });
+      redoAt.current = avatars.findIndex((a) => a.id === personId); // open the new person when it's ready
+      return ask("redo_person", null, { personId });
+    },
+    isRedoing: (personId, storyId) =>
+      spinning && (storyId ? job?.mode === "redo_story" && job?.storyId === storyId : job?.mode === "redo_person" && job?.personId === personId),
+  };
+  const RETRY = { new: () => ask("new"), more_people: () => ask("more_people"), more_stories: () => ask("more_stories"), cancel: () => cancelJob() };
+  const errorFor = (mode) =>
+    askError?.mode === mode || (mode === "edit" && askError?.mode?.startsWith("redo_")) ? (
+      <ErrorAlert error={askError.error} onRetry={RETRY[mode]} onDismiss={() => setAskError(null)} compact className="mt-3" />
+    ) : null;
   const workingLabel =
     job?.mode === "more_people"
       ? "Adding 2 more people"
-      : job?.mode === "more_stories"
+      : job?.mode === "redo_person"
+        ? "Writing a new person"
+        : job?.mode === "redo_story"
+          ? "Writing a new version of the story"
+          : job?.mode === "more_stories"
         ? `Writing 3 more stories for ${firstName(avatars.find((a) => a.id === job.personId)?.name ?? "them")}`
         : "Writing your sample stories";
 
@@ -286,10 +423,12 @@ export default function SamplesPage() {
   );
 
   return (
-    <div className="max-w-[860px]">
-      <PageHeader title="Skill Mall" subtitle="Read stories from people like you: who they are, how they practiced, and how they answer. Then tell your own version." />
-      <MallTabs current="/mall/samples" />
-
+    <div>
+      {track === "ai" ? (
+        <p className="mb-4 text-[15px] text-muted" data-testid="samples-ai-intro">
+          Very hard AI interview questions (building with LLMs, evaluation, AI security, cost, production problems), strong stories that answer them, and the people who tell them.
+        </p>
+      ) : null}
       {status === "error" && !data ? <ErrorState title="We couldn't load your sample stories." error={error} onRetry={refresh} /> : null}
       {!data && status !== "error" ? <Skeleton lines={5} height={22} label="Loading sample stories" /> : null}
 
@@ -337,27 +476,36 @@ export default function SamplesPage() {
 
           <div role="status" aria-live="polite">
             {spinning ? (
-              <p className="flex items-center gap-2 rounded-md bg-accent-soft px-3 py-2 text-[15px] text-accent" data-testid="samples-working">
-                <Icon name="clock" size={18} />
-                {set.phase === "queued" ? "Starting… " : `${workingLabel}… `}
-                This takes a minute or two. You can leave this page: they&apos;ll be here when you come back.
-              </p>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-accent-soft px-3 py-2" data-testid="samples-working">
+                <p className="flex items-center gap-2 text-[15px] text-accent">
+                  <Icon name="clock" size={18} />
+                  <span>
+                    {set.phase === "queued" ? "Starting… " : `${workingLabel}… `}
+                    This takes a minute or two. You can leave this page: they&apos;ll be here when you come back.
+                  </span>
+                </p>
+                <Button variant="text" onClick={cancelJob} loading={cancelling} loadingLabel="Cancelling…">
+                  Cancel
+                </Button>
+              </div>
             ) : null}
           </div>
           {stuck && !gaveUp ? (
-            <Alert tone="warning" compact title="Your sample stories haven't started yet.">
+            <Alert tone="warning" compact title="Your sample stories haven't started yet." action={{ label: cancelling ? "Cancelling…" : "Cancel", onClick: cancelJob, disabled: cancelling }}>
               <span data-testid="samples-stuck">
                 {user?.isAdmin
-                  ? "The background worker hasn't picked up this task. Check that the worker service is running on Railway. The stories will be written as soon as it is."
-                  : "The background worker hasn't picked up this task yet. They'll be written as soon as it does. If this keeps happening, tell the administrator."}
+                  ? `The background worker hasn't picked up this task. ${workerNote ?? "Check that the worker service is running on Railway."} You can wait, or cancel and try again later.`
+                  : "The background worker hasn't picked up this task yet. You can wait, or cancel and try again later. If this keeps happening, tell the administrator."}
               </span>
             </Alert>
           ) : null}
           {working && gaveUp ? (
-            <Alert tone="warning" compact title="This is taking longer than usual." action={{ label: "Check again", onClick: () => { setGaveUp(false); setRound((r) => r + 1); } }}>
-              Your sample stories may still be on the way. Check again in a minute.
+            <Alert tone="warning" compact title="This is taking longer than usual." action={{ label: "Check again", onClick: () => { setGaveUp(false); setRound((r) => r + 1); } }} secondaryAction={{ label: "Cancel", onClick: cancelJob }}>
+              Your sample stories may still be on the way. Check again in a minute, or cancel and try again.
             </Alert>
           ) : null}
+          {errorFor("cancel")}
+          {errorFor("edit")}
           {set?.status === "failed" && !dismissed && !askError ? (
             <ErrorAlert error={new ApiError({ code: set.errorCode || "avatars_failed" })} onDismiss={() => setDismissed(true)} compact />
           ) : null}
@@ -370,7 +518,7 @@ export default function SamplesPage() {
               </p>
               <div className="flex flex-wrap items-stretch gap-2">
                 <div className="flex flex-wrap gap-2" role="group" aria-label="Choose a person">
-                  {avatars.map((a) => (
+                  {byRating(avatars).map((a) => (
                     <button
                       key={a.id}
                       type="button"
@@ -378,11 +526,14 @@ export default function SamplesPage() {
                       aria-pressed={a === person}
                       className={`inline-flex min-h-[56px] items-center gap-2 rounded-md border px-2 pr-3 text-left ${
                         a === person ? "border-accent bg-accent-soft" : "border-border bg-surface hover:bg-surface-2"
-                      }`}
+                      } ${a.rating === -1 ? "opacity-60" : ""}`}
                     >
                       <Avatar look={a.look} size={40} />
                       <span>
-                        <span className="block text-[15px] font-semibold">{a.name}</span>
+                        <span className="flex items-center gap-1 text-[15px] font-semibold">
+                          {a.rating === 1 ? <Icon name="thumbUp" size={14} /> : null}
+                          {a.name}
+                        </span>
                         <span className="block text-[13px] text-muted">{a.role}</span>
                       </span>
                     </button>
@@ -398,6 +549,7 @@ export default function SamplesPage() {
               {person ? (
                 <Person
                   key={person.id}
+                  controls={controls}
                   avatar={person}
                   fresh={fresh}
                   phrases={phrases}
@@ -423,11 +575,40 @@ export default function SamplesPage() {
             </>
           ) : !busy && !working ? (
             <p className="text-[15px] text-muted" data-testid="samples-empty">
-              No sample stories yet. Make some to meet three people with jobs like yours: who they are, how they practiced, and how they answer interview questions.
+              {track === "ai"
+                ? "No AI engineering stories yet. Make some to meet three people who work on AI and read how they answer the hardest AI interview questions."
+                : "No sample stories yet. Make some to meet three people with jobs like yours: who they are, how they practiced, and how they answer interview questions."}
             </p>
           ) : null}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+const TRACKS = [
+  { value: "me", label: "People like me" },
+  { value: "ai", label: "AI engineering" },
+];
+
+export default function SamplesPage() {
+  const [track, setTrack] = useState("me");
+  // The AI engineering collection shows for admins and users with an AI role or goal (owner decision 2026-12-16).
+  const [aiAllowed, setAiAllowed] = useState(false);
+  const onAllowed = useCallback((v) => {
+    setAiAllowed(v);
+    if (!v) setTrack("me");
+  }, []);
+  return (
+    <div className="max-w-[860px]">
+      <PageHeader title="Skill Mall" subtitle="Read stories from people like you: who they are, how they practiced, and how they answer. Then tell your own version." />
+      <MallTabs current="/mall/samples" />
+      {aiAllowed ? (
+        <div className="mb-4" data-testid="samples-tracks">
+          <Segmented ariaLabel="Which sample stories" options={TRACKS} value={track} onChange={setTrack} />
+        </div>
+      ) : null}
+      <TrackView key={track} track={track} onAllowed={onAllowed} />
     </div>
   );
 }

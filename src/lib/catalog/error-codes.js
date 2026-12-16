@@ -27,6 +27,8 @@ export const FEATURE_CODES = Object.freeze({
   avatars_daily_limit: { status: 429, message: "You've asked for sample stories 15 times today. You can ask for more tomorrow. Your saved people and stories are still here." },
   avatars_failed: { status: 502, message: "We couldn't make your sample stories. Try again." },
   avatars_full: { status: 409, message: "You have the most sample people and stories allowed (12 people, 15 stories each). Make a new set to start over." },
+  avatars_busy: { status: 409, message: "New sample stories are being written. Wait until they're ready, or cancel, then try again." },
+  ai_track_unavailable: { status: 403, message: "AI engineering stories are for people with an AI role or goal. Add an AI goal or skill to see them." },
   practice_changed: { status: 409, message: "Your English version changed since you checked. Check again to save your score." },
   phrase_limit: { status: 409, message: "You have 500 saved phrases, the most allowed. Delete some you know well to add more." },
   story_limit: { status: 409, message: "You have 300 stories, the most allowed. Delete one you no longer need to add another." },

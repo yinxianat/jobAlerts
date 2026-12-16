@@ -18,6 +18,7 @@ test.describe("skill mall sample stories @ui", () => {
 
     await page.getByLabel("Your career goal (optional)").fill("Become a tech lead");
     await expect(page.getByLabel("Your work (optional)")).toHaveCount(0); // admins only
+    await expect(page.getByTestId("samples-tracks")).toHaveCount(0); // no AI role or goal: no AI engineering collection
     await page.getByRole("button", { name: "Make sample stories" }).click();
     // The worker writes the set in the background; the page checks back until it is ready.
     await expect(page.getByTestId("samples-fictional")).toContainText("made-up people", { timeout: 30_000 });
@@ -63,5 +64,64 @@ test.describe("skill mall sample stories @ui", () => {
     await expect(page.getByRole("heading", { level: 1, name: mainCard })).toBeVisible();
     await expect(page.getByTestId("card-recorder").getByLabel("Question")).toHaveValue("Tell me about a time you made a hard call.");
     await shot("2-tell-mine");
+  });
+});
+
+test.describe("skill mall sample stories: rank, delete, regenerate @ui", () => {
+  test("like a person to the top, 'not for me' to the bottom, delete and regenerate stories and people", async ({ page, user }, info) => {
+    void user;
+    await page.goto("/mall/samples");
+    await page.getByRole("button", { name: "Make sample stories" }).click();
+    const picker = page.getByRole("group", { name: "Choose a person" });
+    await expect(picker.getByRole("button")).toHaveCount(3, { timeout: 30_000 });
+    const person = page.getByTestId("sample-person");
+
+    // Like Priya: she moves to the top. Maya: not for me, she moves to the bottom.
+    await picker.getByRole("button", { name: /Priya S\./ }).click();
+    await person.getByTestId("person-controls").getByRole("button", { name: "Like Priya S." }).click();
+    await expect(picker.getByRole("button").first()).toContainText("Priya S.");
+    await picker.getByRole("button", { name: /Maya R\./ }).click();
+    await person.getByTestId("person-controls").getByRole("button", { name: "Maya R.: not for me" }).click();
+    await expect(picker.getByRole("button").last()).toContainText("Maya R.");
+
+    // Stories: not for me moves it to the bottom of its group; delete asks first.
+    const interview = person.getByTestId("sample-interview");
+    const firstTitle = await interview.getByTestId("sample-story").first().getByRole("heading").innerText();
+    await interview.getByTestId("sample-story").first().getByRole("button", { name: `"${firstTitle}": not for me` }).click();
+    await expect(interview.getByTestId("sample-story").last().getByRole("heading")).toHaveText(firstTitle);
+    await interview.getByTestId("sample-story").last().getByRole("button", { name: `Delete "${firstTitle}"` }).click();
+    await interview.getByRole("group", { name: `Delete "${firstTitle}"?` }).getByRole("button", { name: "Delete" }).click();
+    await expect(interview.getByTestId("sample-story")).toHaveCount(2);
+
+    // New version of a story, then of a person.
+    const practice = person.getByTestId("sample-practice");
+    const old = await practice.getByTestId("sample-story").first().getByRole("heading").innerText();
+    await practice.getByRole("button", { name: `New version of "${old}"` }).click();
+    await expect(practice.getByRole("heading", { name: "Maya R.'s new practice story" })).toBeVisible({ timeout: 30_000 });
+    await person.getByTestId("person-controls").getByRole("button", { name: "New version of Maya R." }).click();
+    await expect(person.getByRole("heading", { level: 2, name: "Lena K." })).toBeVisible({ timeout: 30_000 });
+    await expect(picker.getByRole("button")).toHaveCount(3);
+    await page.screenshot({ path: `e2e/.results/skill-mall-samples-${info.project.name}-4-rank.png`, fullPage: true });
+  });
+});
+
+test.describe("skill mall AI engineering stories @ui", () => {
+  test.use({ userOptions: { role: "ADMIN" } });
+  test("an admin switches to AI engineering, makes people from hard AI questions, and the other collection is kept", async ({ page, user }, info) => {
+    void user;
+    await page.goto("/mall/samples");
+    await expect(page.getByLabel("Your work (optional)")).toBeVisible();
+    const tracks = page.getByTestId("samples-tracks");
+    await tracks.getByRole("radio", { name: "AI engineering" }).click();
+    await expect(page.getByTestId("samples-ai-intro")).toBeVisible();
+    await page.getByRole("button", { name: "Make sample stories" }).click();
+    const person = page.getByTestId("sample-person");
+    await expect(person).toContainText("AI Engineer", { timeout: 30_000 });
+    await expect(person.getByTestId("sample-interview").getByTestId("sample-story").first()).toContainText("How would you stop prompt injection in an LLM feature that can call tools?");
+    await page.screenshot({ path: `e2e/.results/skill-mall-samples-${info.project.name}-3-ai.png`, fullPage: true });
+
+    // People like me is its own collection: still empty.
+    await tracks.getByRole("radio", { name: "People like me" }).click();
+    await expect(page.getByTestId("samples-empty")).toBeVisible();
   });
 });

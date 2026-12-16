@@ -17,9 +17,10 @@ vi.mock("#lib/auth/guards.js", async () => {
 
 import { _resetRateLimits } from "#lib/rate-limit.js";
 import { STORY_TAG_KEYS } from "#lib/catalog/stories.js";
-import { AVATARS_AI_FEATURE, AVATARS_DAILY_LIMIT, validateAvatarsRequest } from "#lib/mall/avatars.js";
+import { AI_INTEREST, AVATARS_AI_FEATURE, AVATARS_DAILY_LIMIT, aiTrackAllowed, validateAvatarsRequest } from "#lib/mall/avatars.js";
 import { AVATAR_TOTALS, buildAvatarsPrompt, cleanStory, skillAvatarsSchema } from "#lib/ai/prompts/skill-avatars.js";
 import { highlightParts } from "#lib/mall/highlight.js";
+import { byRating } from "#lib/mall/rank.js";
 import { makeUser, prisma, resetDb } from "./support/db.js";
 import * as listRoute from "@/app/api/stories/route.js";
 import * as samplesRoute from "@/app/api/mall/samples/route.js";
@@ -27,10 +28,10 @@ import { HANDLERS } from "#lib/jobs/handlers/index.js";
 import { AVATARS_WORK_TYPE } from "#lib/mall/avatars.js";
 
 const ORIGIN = "http://localhost:3000";
-async function call(handler, method, { user, body } = {}) {
+async function call(handler, method, { user, body, query = "" } = {}) {
   const headers = { "content-type": "application/json", origin: ORIGIN };
   if (user) headers["x-test-user"] = user.id;
-  const res = await handler(new Request(`${ORIGIN}/api/mall/samples`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }), { params: Promise.resolve({}) });
+  const res = await handler(new Request(`${ORIGIN}/api/mall/samples${query}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) }), { params: Promise.resolve({}) });
   return { status: res.status, body: await res.json() };
 }
 const aiUser = (extra = {}) => makeUser({ aiDailyBudgetCents: 500, ...extra });
@@ -50,7 +51,7 @@ async function makeSet(user, body = {}) {
   const res = await call(samplesRoute.POST, "POST", { user, body });
   if (res.status !== 202) return res;
   await drain();
-  return call(samplesRoute.GET, "GET", { user });
+  return call(samplesRoute.GET, "GET", { user, query: body.track ? `?track=${body.track}` : "" });
 }
 
 const savedEnv = {};
@@ -76,7 +77,7 @@ describe("GET/POST /api/mall/samples", () => {
     await call(listRoute.POST, "POST", { user, body: { originalText: "I led the migration.", tags: ["going_beyond", "ownership"] } });
 
     const empty = await call(samplesRoute.GET, "GET", { user });
-    expect(empty.body).toEqual({ set: null, profileFilled: true });
+    expect(empty.body).toEqual({ set: null, profileFilled: true, aiTrack: { allowed: false } });
 
     const started = await call(samplesRoute.POST, "POST", { user, body: { goal: "Become a tech lead" } });
     expect(started.status).toBe(202);
@@ -91,7 +92,7 @@ describe("GET/POST /api/mall/samples", () => {
     // A second tap while it's being written doesn't start another job.
     expect((await call(samplesRoute.POST, "POST", { user, body: { goal: "Become a tech lead" } })).status).toBe(202);
     expect(await prisma.workItem.count({ where: { type: AVATARS_WORK_TYPE } })).toBe(1);
-    expect(await drain()).toEqual([{ status: "ready", mode: "new", added: 3 }]);
+    expect(await drain()).toEqual([{ status: "ready", mode: "new", track: "me", added: 3 }]);
     const res = await call(samplesRoute.GET, "GET", { user });
     expect(res.body.set.status).toBe("ready");
     const { avatars, goal } = res.body.set;
@@ -115,7 +116,7 @@ describe("GET/POST /api/mall/samples", () => {
     const owner = await aiUser();
     await makeSet(owner, { goal: "Staff engineer" });
     const other = await aiUser();
-    expect((await call(samplesRoute.GET, "GET", { user: other })).body).toEqual({ set: null, profileFilled: false });
+    expect((await call(samplesRoute.GET, "GET", { user: other })).body).toEqual({ set: null, profileFilled: false, aiTrack: { allowed: false } });
     expect((await call(samplesRoute.GET, "GET", {})).status).toBe(401);
     expect((await call(samplesRoute.POST, "POST", { body: {} })).status).toBe(401);
   });
@@ -126,8 +127,8 @@ describe("GET/POST /api/mall/samples", () => {
     expect(long.status).toBe(400);
     expect(long.body.field).toBe("goal");
     expect(validateAvatarsRequest({ goal: 5 }).ok).toBe(false);
-    expect(validateAvatarsRequest({ goal: "   " })).toEqual({ ok: true, value: { mode: "new", goal: null, work: null, personId: null } });
-    expect(validateAvatarsRequest(null)).toEqual({ ok: true, value: { mode: "new", goal: null, work: null, personId: null } });
+    expect(validateAvatarsRequest({ goal: "   " })).toEqual({ ok: true, value: { track: "me", mode: "new", goal: null, work: null, personId: null, storyId: null } });
+    expect(validateAvatarsRequest(null)).toEqual({ ok: true, value: { track: "me", mode: "new", goal: null, work: null, personId: null, storyId: null } });
   });
 
   it("needs AI on the account; 5 sets a day, admins exempt", async () => {
@@ -159,7 +160,7 @@ describe("GET/POST /api/mall/samples", () => {
     // AI failure: the set is marked failed with the AI's error code.
     await call(samplesRoute.POST, "POST", { user, body: {} });
     await prisma.user.update({ where: { id: user.id }, data: { aiDailyBudgetCents: 0 } });
-    expect(await drain()).toEqual([{ status: "failed", mode: "new", added: 0 }]);
+    expect(await drain()).toEqual([{ status: "failed", mode: "new", track: "me", added: 0 }]);
     const failed = (await call(samplesRoute.GET, "GET", { user })).body.set;
     expect(failed).toMatchObject({ status: "failed", errorCode: "ai_story_unavailable" });
     expect(failed.avatars).toEqual(first.avatars);
@@ -234,7 +235,7 @@ describe("more people, more stories", () => {
 
     const res = await call(samplesRoute.POST, "POST", { user, body: { mode: "more_stories", personId: maya.id } });
     expect(res.body.set.job).toEqual({ mode: "more_stories", personId: maya.id });
-    expect(await drain()).toEqual([{ status: "ready", mode: "more_stories", added: 3 }]);
+    expect(await drain()).toEqual([{ status: "ready", mode: "more_stories", track: "me", added: 3 }]);
     const after = (await call(samplesRoute.GET, "GET", { user })).body.set;
     expect(after.avatars[0].stories).toHaveLength(8);
     expect(after.avatars[0].stories.slice(5).map((st) => st.kind)).toEqual(["practice", "interview", "interview"]);
@@ -250,10 +251,10 @@ describe("more people, more stories", () => {
     expect((await call(samplesRoute.POST, "POST", { user, body: { mode: "nope" } })).status).toBe(400);
     expect((await call(samplesRoute.POST, "POST", { user, body: { mode: "more_stories" } })).body.field).toBe("personId");
 
-    const row = await prisma.skillAvatarSet.findUnique({ where: { userId: user.id } });
+    const row = await prisma.skillAvatarSet.findUnique({ where: { userId_track: { userId: user.id, track: "me" } } });
     const full = Array.from({ length: AVATAR_TOTALS.people }, (_, i) => ({ ...row.avatars[0], id: `x${i}` }));
     full[0].stories = Array.from({ length: AVATAR_TOTALS.storiesPerPerson }, () => row.avatars[0].stories[0]);
-    await prisma.skillAvatarSet.update({ where: { userId: user.id }, data: { avatars: full } });
+    await prisma.skillAvatarSet.update({ where: { userId_track: { userId: user.id, track: "me" } }, data: { avatars: full } });
     expect((await call(samplesRoute.POST, "POST", { user, body: { mode: "more_people" } })).body.error).toBe("avatars_full");
     expect((await call(samplesRoute.POST, "POST", { user, body: { mode: "more_stories", personId: "x0" } })).body.error).toBe("avatars_full");
     expect((await call(samplesRoute.POST, "POST", { user, body: { mode: "more_stories", personId: "x1" } })).status).toBe(202);
@@ -301,5 +302,170 @@ describe("more people, more stories", () => {
     await prisma.user.update({ where: { id: admin.id }, data: { role: "USER" } });
     await drain();
     expect((await call(samplesRoute.GET, "GET", { user: admin })).body.set.avatars[0].bio).toBe("Maya R. builds backend services at a mid-size online store.");
+  });
+});
+
+describe("AI engineering collection", () => {
+  it("admins always see it; it is saved apart from 'people like me' and starts from hard AI questions", async () => {
+    const admin = await aiUser({ role: "ADMIN" });
+    expect((await call(samplesRoute.GET, "GET", { user: admin })).body.aiTrack).toEqual({ allowed: true });
+    const me = (await makeSet(admin, { goal: "Staff engineer" })).body.set;
+    const ai = (await makeSet(admin, { track: "ai" })).body.set;
+    expect(ai.avatars[0].role).toBe("AI Engineer");
+    const interview = ai.avatars[0].stories.filter((st) => st.kind === "interview");
+    expect(interview[0].question).toBe("How would you stop prompt injection in an LLM feature that can call tools?");
+    expect(interview.map((st) => st.cards[0])).toEqual(["security", "system_design", "reliability"]);
+    // The two collections don't touch each other.
+    expect((await call(samplesRoute.GET, "GET", { user: admin })).body.set.avatars).toEqual(me.avatars);
+    expect(await prisma.skillAvatarSet.count({ where: { userId: admin.id } })).toBe(2);
+    // More stories in the AI collection go to the AI collection.
+    await call(samplesRoute.POST, "POST", { user: admin, body: { track: "ai", mode: "more_stories", personId: ai.avatars[0].id } });
+    expect(await drain()).toEqual([{ status: "ready", mode: "more_stories", track: "ai", added: 3 }]);
+    expect((await call(samplesRoute.GET, "GET", { user: admin, query: "?track=ai" })).body.set.avatars[0].stories).toHaveLength(8);
+  });
+
+  it("other users see it only with an AI role, skill or goal", async () => {
+    const user = await aiUser();
+    const denied = await call(samplesRoute.GET, "GET", { user, query: "?track=ai" });
+    expect(denied.status).toBe(403);
+    expect(denied.body.error).toBe("ai_track_unavailable");
+    expect((await call(samplesRoute.POST, "POST", { user, body: { track: "ai" } })).body.error).toBe("ai_track_unavailable");
+    expect((await call(samplesRoute.GET, "GET", { user, query: "?track=nope" })).status).toBe(400);
+
+    // A career goal about AI, given in either collection, opens it.
+    expect((await call(samplesRoute.POST, "POST", { user, body: { track: "ai", goal: "Become an AI engineer" } })).status).toBe(202);
+    expect(await aiTrackAllowed(user)).toBe(true);
+
+    const withSkill = await aiUser();
+    await prisma.profile.create({ data: { userId: withSkill.id, titles: ["Backend Engineer"], skills: ["Java", "LLM integration"] } });
+    expect((await call(samplesRoute.GET, "GET", { user: withSkill })).body.aiTrack).toEqual({ allowed: true });
+
+    for (const yes of ["AI engineer", "ML platform", "Generative AI", "machine learning", "LLMs", "data scientist", "MLOps"]) expect(AI_INTEREST.test(yes), yes).toBe(true);
+    for (const no of ["Backend engineer", "Mail service", "Email", "HTML", "Daily standup", "Kaiser"]) expect(AI_INTEREST.test(no), no).toBe(false);
+  });
+
+  it("the AI prompt adds the question-first rules; a job for someone who lost access fails cleanly", async () => {
+    const p = buildAvatarsPrompt({ track: "ai", profile: null, prefs: null, goal: null, stories: [], gaps: [] });
+    expect(p.system).toContain("AI ENGINEERING COLLECTION");
+    expect(p.system).toContain("prompt injection");
+    expect(p.messages[0].content).toMatch(/^Track: ai\. Mode: new\./);
+    expect(buildAvatarsPrompt({ profile: null, prefs: null, goal: null, stories: [], gaps: [] }).system).not.toContain("AI ENGINEERING");
+
+    const admin = await aiUser({ role: "ADMIN" });
+    await call(samplesRoute.POST, "POST", { user: admin, body: { track: "ai" } });
+    await prisma.user.update({ where: { id: admin.id }, data: { role: "USER" } });
+    expect(await drain()).toEqual([{ status: "failed", mode: "new", track: "ai", added: 0 }]);
+    const row = await prisma.skillAvatarSet.findUnique({ where: { userId_track: { userId: admin.id, track: "ai" } } });
+    expect(row).toMatchObject({ status: "failed", errorCode: "ai_track_unavailable" });
+  });
+});
+
+describe("a job the worker never picks up", () => {
+  it("can be cancelled: the job stops, the saved people stay, and a new set can start", async () => {
+    const user = await aiUser();
+    const first = (await makeSet(user, { goal: "Tech lead" })).body.set;
+    await call(samplesRoute.POST, "POST", { user, body: { mode: "more_people" } });
+    const cancelled = await call(samplesRoute.DELETE, "DELETE", { user });
+    expect(cancelled.status).toBe(200);
+    expect(cancelled.body.set).toMatchObject({ status: "ready", job: null, phase: null });
+    expect(cancelled.body.set.avatars).toEqual(first.avatars);
+    expect(await prisma.workItem.findFirst({ where: { type: AVATARS_WORK_TYPE, status: "CANCELLED" } })).not.toBeNull();
+    // A late result from the cancelled job is dropped.
+    expect(await drain()).toEqual([]);
+    // Starting again works.
+    expect((await call(samplesRoute.POST, "POST", { user, body: {} })).status).toBe(202);
+    expect(await drain()).toEqual([{ status: "ready", mode: "new", track: "me", added: 3 }]);
+    // Cancelling with nothing in the works is harmless; another user's job is untouched.
+    expect((await call(samplesRoute.DELETE, "DELETE", { user })).body.set.status).toBe("ready");
+    expect((await call(samplesRoute.DELETE, "DELETE", {})).status).toBe(401);
+  });
+
+  it("admins see the worker's state while a job waits; other users don't", async () => {
+    const admin = await aiUser({ role: "ADMIN" });
+    await call(samplesRoute.POST, "POST", { user: admin, body: {} });
+    await prisma.workerHeartbeat.deleteMany();
+    expect((await call(samplesRoute.GET, "GET", { user: admin })).body.worker).toEqual({ state: "never_seen", ageMs: null });
+    const user = await aiUser();
+    await call(samplesRoute.POST, "POST", { user, body: {} });
+    expect((await call(samplesRoute.GET, "GET", { user })).body.worker).toBeUndefined();
+  });
+});
+
+describe("rank, delete and regenerate", () => {
+  const patch = (user, body) => call(samplesRoute.PATCH, "PATCH", { user, body });
+
+  it("likes and 'not for me' are saved for people and stories; the page sorts liked first, disliked last", async () => {
+    const user = await aiUser();
+    const set = (await makeSet(user, {})).body.set;
+    const [maya, tomas, priya] = set.avatars;
+    expect(maya).toMatchObject({ rating: 0 });
+    expect(maya.stories[0]).toMatchObject({ rating: 0, id: expect.stringMatching(/^[a-f0-9]{10}$/) });
+
+    await patch(user, { personId: maya.id, rating: -1 });
+    const liked = (await patch(user, { personId: priya.id, rating: 1 })).body.set.avatars;
+    expect(liked.map((a) => a.rating)).toEqual([-1, 0, 1]);
+    expect(byRating(liked).map((a) => a.name)).toEqual(["Priya S.", "Tomás L.", "Maya R."]);
+
+    const story = tomas.stories[3];
+    const after = (await patch(user, { personId: tomas.id, storyId: story.id, rating: 1 })).body.set;
+    expect(after.avatars[1].stories[3].rating).toBe(1);
+    expect((await patch(user, { personId: tomas.id, storyId: story.id, rating: 0 })).body.set.avatars[1].stories[3].rating).toBe(0);
+    expect(byRating([{ n: 1 }, { n: 2, rating: -1 }, { n: 3, rating: 1 }, { n: 4 }]).map((x) => x.n)).toEqual([3, 1, 4, 2]);
+  });
+
+  it("deletes a story or a person", async () => {
+    const user = await aiUser();
+    const [maya, tomas] = (await makeSet(user, {})).body.set.avatars;
+    const gone = maya.stories[2].id;
+    const left = (await patch(user, { personId: maya.id, storyId: gone, remove: true })).body.set.avatars[0].stories;
+    expect(left).toHaveLength(4);
+    expect(left.some((st) => st.id === gone)).toBe(false);
+    const people = (await patch(user, { personId: tomas.id, remove: true })).body.set.avatars;
+    expect(people.map((a) => a.name)).toEqual(["Maya R.", "Priya S."]);
+    expect((await patch(user, { personId: tomas.id, remove: true })).status).toBe(404);
+  });
+
+  it("checks the edit, and refuses edits while a job is writing (so its result can't undo them)", async () => {
+    const user = await aiUser();
+    const [maya] = (await makeSet(user, {})).body.set.avatars;
+    expect((await patch(user, { personId: maya.id })).status).toBe(400);
+    expect((await patch(user, { personId: maya.id, rating: 5 })).status).toBe(400);
+    expect((await patch(user, { personId: maya.id, rating: 1, remove: true })).status).toBe(400);
+    await call(samplesRoute.POST, "POST", { user, body: { mode: "more_people" } });
+    const busy = await patch(user, { personId: maya.id, rating: 1 });
+    expect(busy.status).toBe(409);
+    expect(busy.body.error).toBe("avatars_busy");
+    const other = await aiUser();
+    expect((await patch(other, { personId: maya.id, rating: 1 })).status).toBe(404); // owner-scoped
+  });
+
+  it("regenerates one person in place, and one story in place with the same kind", async () => {
+    const user = await aiUser();
+    const [maya, tomas, priya] = (await makeSet(user, {})).body.set.avatars;
+    await patch(user, { personId: tomas.id, rating: -1 });
+    const started = await call(samplesRoute.POST, "POST", { user, body: { mode: "redo_person", personId: tomas.id } });
+    expect(started.body.set.job).toEqual({ mode: "redo_person", personId: tomas.id });
+    expect(await drain()).toEqual([{ status: "ready", mode: "redo_person", track: "me", added: 1 }]);
+    const people = (await call(samplesRoute.GET, "GET", { user })).body.set.avatars;
+    expect(people.map((a) => a.name)).toEqual(["Maya R.", "Lena K.", "Priya S."]);
+    expect(people[1]).toMatchObject({ rating: 0, id: expect.not.stringMatching(tomas.id) });
+    expect(people[0]).toEqual(maya);
+    expect(people[2]).toEqual(priya);
+
+    const practice = maya.stories.find((st) => st.kind === "practice");
+    await call(samplesRoute.POST, "POST", { user, body: { mode: "redo_story", personId: maya.id, storyId: practice.id } });
+    expect(await drain()).toEqual([{ status: "ready", mode: "redo_story", track: "me", added: 1 }]);
+    const stories = (await call(samplesRoute.GET, "GET", { user })).body.set.avatars[0].stories;
+    expect(stories).toHaveLength(5);
+    expect(stories[1]).toMatchObject({ kind: "practice", title: "Maya R.'s new practice story" });
+    expect(stories[1].id).not.toBe(practice.id);
+    expect(stories.filter((st, i) => i !== 1)).toEqual(maya.stories.filter((st, i) => i !== 1));
+
+    expect((await call(samplesRoute.POST, "POST", { user, body: { mode: "redo_story", personId: maya.id, storyId: "gone" } })).status).toBe(404);
+    expect((await call(samplesRoute.POST, "POST", { user, body: { mode: "redo_story", personId: maya.id } })).body.field).toBe("storyId");
+
+    const p = buildAvatarsPrompt({ mode: "redo_story", profile: null, prefs: null, goal: null, stories: [], gaps: [], person: maya, replace: practice });
+    expect(p.messages[0].content).toMatch(/label="replace">\nKind: practice\nTitle: /);
+    expect(p.messages[0].content).toContain("Mode: redo_story. Write 1 new story");
   });
 });
