@@ -67,6 +67,68 @@ test.describe("skill mall sample stories @ui", () => {
   });
 });
 
+/**
+ * A fake browser speech recognizer: each start() "hears" the next phrase in window.__speech, then ends on stop().
+ * Lets the voice-to-text flow run without a microphone.
+ */
+const FAKE_SPEECH = () => {
+  window.__speech = [];
+  class FakeRecognition {
+    start() {
+      setTimeout(() => {
+        this.onstart?.();
+        const said = window.__speech.shift() ?? "";
+        const result = Object.assign([{ transcript: said, confidence: 0.9 }], { isFinal: true });
+        this.onresult?.({ resultIndex: 0, results: [result] });
+      }, 30);
+    }
+    stop() {
+      setTimeout(() => this.onend?.(), 10);
+    }
+    abort() {
+      this.stop();
+    }
+  }
+  window.SpeechRecognition = FakeRecognition;
+  window.webkitSpeechRecognition = FakeRecognition;
+};
+
+/** Speak `text` into the voice box labelled `label`, then add it to the field. */
+async function speak(page, label, addLabel, text) {
+  await page.evaluate((t) => window.__speech.push(t), text);
+  await page.getByRole("button", { name: label }).click();
+  const box = page.getByTestId("voice-input").filter({ has: page.getByRole("button", { name: "Stop" }) });
+  await expect(box.getByTestId("voice-live")).toContainText(text);
+  await box.getByRole("button", { name: "Stop" }).click();
+  await page.getByRole("button", { name: addLabel }).click();
+}
+
+test.describe("skill mall sample stories: voice to text @ui", () => {
+  test("a user speaks their career goal; it's added to what they typed", async ({ page, user }) => {
+    void user;
+    await page.addInitScript(FAKE_SPEECH);
+    await page.goto("/mall/samples");
+    await expect(page.getByRole("button", { name: "Speak about your work" })).toHaveCount(0); // work: admins only
+    await page.getByLabel("Your career goal (optional)").fill("Become a");
+    await speak(page, "Speak your goal", "Add to my goal", "tech lead in two years");
+    await expect(page.getByLabel("Your career goal (optional)")).toHaveValue("Become a tech lead in two years");
+  });
+});
+
+test.describe("skill mall sample stories: voice to text, admin @ui", () => {
+  test.use({ userOptions: { role: "ADMIN" } });
+  test("an admin speaks their goal and their work", async ({ page, user }) => {
+    void user;
+    await page.addInitScript(FAKE_SPEECH);
+    await page.goto("/mall/samples");
+    await speak(page, "Speak your goal", "Add to my goal", "Become a staff engineer");
+    await expect(page.getByLabel("Your career goal (optional)")).toHaveValue("Become a staff engineer");
+    await speak(page, "Speak about your work", "Add to my work", "I build payment services in Java.");
+    await speak(page, "Speak about your work", "Add to my work", "We deploy to Kubernetes.");
+    await expect(page.getByLabel("Your work (optional)")).toHaveValue("I build payment services in Java. We deploy to Kubernetes.");
+  });
+});
+
 test.describe("skill mall sample stories: rank, delete, regenerate @ui", () => {
   test("like a person to the top, 'not for me' to the bottom, delete and regenerate stories and people", async ({ page, user }, info) => {
     void user;

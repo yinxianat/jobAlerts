@@ -28,6 +28,7 @@ import { ErrorState, PageHeader, Skeleton } from "@/components/ui/Misc.js";
 import Avatar from "./Avatar.js";
 import { PhraseRow, phraseCloze, useCanSpeak } from "./CardPage.js";
 import { Segmented } from "@/components/ui/Tabs.js";
+import VoiceInput from "@/components/stories/VoiceInput.js";
 import MallTabs from "./MallTabs.js";
 
 const GOAL_MAX = 200;
@@ -36,6 +37,9 @@ const WORK_MAX = 3000;
 const POLL_MS = 3000;
 const POLL_MAX_MS = 7 * 60 * 1000;
 const FALLBACK_LIMITS = { people: 12, storiesPerPerson: 15 };
+
+/** Add spoken words to what's typed: a space between, no doubled spaces (voice-to-text, owner request 2026-12-16). */
+const joinSpoken = (typed, spoken) => (String(typed ?? "").trim() ? `${String(typed).trimEnd()} ${spoken.trim()}` : spoken.trim());
 
 const firstName = (name) => String(name ?? "").split(" ")[0] || name;
 
@@ -247,6 +251,8 @@ function TrackView({ track, onAllowed }) {
   const canSpeak = useCanSpeak();
   const [goal, setGoal] = useState(null); // null until the user types: show the saved goal
   const [work, setWork] = useState(null); // same, for the description of their work
+  const goalRef = useRef(null);
+  const workRef = useRef(null);
   const [busy, setBusy] = useState(null); // the ask being sent: "new" | "more_people" | "more_stories"
   const [askError, setAskError] = useState(null); // {mode, error}
   const [pickedId, setPickedId] = useState(null);
@@ -436,6 +442,7 @@ function TrackView({ track, onAllowed }) {
         <div className="space-y-5">
           <form onSubmit={(e) => ask("new", e)} className="rounded-md border border-border bg-surface p-4" data-testid="samples-form">
             <TextField
+              ref={goalRef}
               label="Your career goal (optional)"
               placeholder="For example: become a tech lead in two years"
               value={goalValue}
@@ -444,9 +451,11 @@ function TrackView({ track, onAllowed }) {
               error={goalValue.length > GOAL_MAX ? `Keep your goal under ${GOAL_MAX} characters.` : undefined}
               counter={{ text: `${goalValue.length}/${GOAL_MAX}`, over: goalValue.length > GOAL_MAX }}
             />
+            <VoiceInput label="Speak your goal" addLabel="Add to my goal" showPrivacy onAppend={(t) => setGoal((g) => joinSpoken(g ?? set?.goal ?? "", t))} onTypeInstead={() => goalRef.current?.focus()} />
             {/* "Your work" is for admins only (owner decision 2026-12-16). */}
             {user?.isAdmin ? (
             <TextArea
+              ref={workRef}
               className="mt-3"
               label="Your work (optional)"
               placeholder="For example: the product you build, its services and tools, how you deploy, and the hard parts of your job."
@@ -457,6 +466,9 @@ function TrackView({ track, onAllowed }) {
               error={workValue.length > WORK_MAX ? `Keep your work description under ${WORK_MAX.toLocaleString("en-US")} characters.` : undefined}
               counter={{ text: `${workValue.length.toLocaleString("en-US")}/${WORK_MAX.toLocaleString("en-US")}`, over: workValue.length > WORK_MAX }}
             />
+            ) : null}
+            {user?.isAdmin ? (
+            <VoiceInput label="Speak about your work" addLabel="Add to my work" onAppend={(t) => setWork((w) => joinSpoken(w ?? set?.work ?? "", t))} onTypeInstead={() => workRef.current?.focus()} />
             ) : null}
             {!data.profileFilled && !workValue ? (
               <p className="mt-2 text-[14px] text-muted" data-testid="samples-profile-hint">
