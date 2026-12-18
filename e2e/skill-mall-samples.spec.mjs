@@ -41,10 +41,12 @@ test.describe("skill mall sample stories @ui", () => {
     await expect(person.getByTestId("sample-story")).toHaveCount(8, { timeout: 30_000 });
     await expect(person.getByTestId("sample-practice").getByTestId("sample-story")).toHaveCount(2);
 
-    // More people: two new people join, and the first new one opens.
+    // More people: describe nobody (the AI chooses), two new people join, and the first new one opens.
     await page.getByRole("button", { name: "More people" }).click();
+    await page.getByTestId("describe-people").getByRole("button", { name: "Make these people" }).click();
     await expect(person.getByRole("heading", { level: 2, name: "Kenji W." })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByRole("group", { name: "Choose a person" }).getByRole("button")).toHaveCount(5);
+    await expect(page.getByTestId("describe-people")).toHaveCount(0);
 
     // A step ahead on my goal.
     await page.getByRole("group", { name: "Choose a person" }).getByRole("button", { name: /Priya S\./ }).click();
@@ -126,6 +128,42 @@ test.describe("skill mall sample stories: voice to text, admin @ui", () => {
     await speak(page, "Speak about your work", "Add to my work", "I build payment services in Java.");
     await speak(page, "Speak about your work", "Add to my work", "We deploy to Kubernetes.");
     await expect(page.getByLabel("Your work (optional)")).toHaveValue("I build payment services in Java. We deploy to Kubernetes.");
+  });
+});
+
+test.describe("skill mall sample stories: describe the people you want @ui", () => {
+  test("More people asks who to meet; one person matches the job title, product and team size given (with voice)", async ({ page, user }, info) => {
+    void user;
+    await page.addInitScript(FAKE_SPEECH);
+    await page.goto("/mall/samples");
+    await page.getByRole("button", { name: "Make sample stories" }).click();
+    const picker = page.getByRole("group", { name: "Choose a person" });
+    await expect(picker.getByRole("button")).toHaveCount(3, { timeout: 30_000 });
+
+    await page.getByRole("button", { name: "More people" }).click();
+    const form = page.getByTestId("describe-people");
+    await expect(form.getByRole("heading", { name: "Who do you want to meet?" })).toBeVisible();
+    await form.getByLabel("Job title").fill("Staff Platform Engineer");
+    await form.getByLabel("Tech stack").fill("Go, Kubernetes");
+    await form.getByLabel("Product they work on").fill("a ride-sharing app");
+    await form.getByLabel("Team size").fill("8 engineers");
+    await speak(page, "Speak about them", "Add to anything else", "They lead a migration to the cloud.");
+    await expect(form.getByLabel("Anything else (optional)")).toHaveValue("They lead a migration to the cloud.");
+    await form.getByRole("radio", { name: "1 person" }).click();
+    await page.screenshot({ path: `e2e/.results/skill-mall-samples-${info.project.name}-5-describe.png`, fullPage: true });
+    await form.getByRole("button", { name: "Make this person" }).click();
+
+    const person = page.getByTestId("sample-person");
+    await expect(person.getByRole("heading", { level: 2, name: "Kenji W." })).toBeVisible({ timeout: 30_000 });
+    await expect(person).toContainText("Staff Platform Engineer");
+    await expect(person).toContainText("works on a ride-sharing app in a team of 8 engineers");
+    await expect(picker.getByRole("button")).toHaveCount(4);
+
+    // Cancel closes the form without making anyone.
+    await page.getByRole("button", { name: "More people" }).click();
+    await page.getByTestId("describe-people").getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByTestId("describe-people")).toHaveCount(0);
+    await expect(picker.getByRole("button")).toHaveCount(4);
   });
 });
 

@@ -199,6 +199,7 @@ model User {
   skillCartItems SkillCartItem[]
   skillSamples   SkillSample[]
   skillAvatarSets SkillAvatarSet[]
+  jobPreps        JobPrep[]
 }
 
 model Session {
@@ -854,4 +855,25 @@ model SkillAvatarSet {
   user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, track])
+}
+
+/// Skill Mall "Job prep" (owner request 2026-12-18): a pasted or spoken job description (with company details), the
+/// AI's reading of it, the interview questions to expect, and fictional successful candidates with their answers.
+model JobPrep {
+  id         String   @id @default(cuid())
+  userId     String
+  title      String   @default("New job prep")
+  company    String?
+  jdText     String // ≤15000, the user's own words or a pasted job post (fenced as untrusted for the AI)
+  status     String   @default("generating") // generating|ready|failed
+  errorCode  String?
+  job        Json? // {mode, candidateId?, questionId?} while writing; {mode, ..., failed:true} after a failure
+  analysis   Json? // {role, company, level, summary, mustHaves, niceToHaves, companyNotes}
+  questions  Json     @default("[]") // [{id, kind, text, why, lookFor, cards}]
+  candidates Json     @default("[]") // [{id, name, role, level, background, whyFit, prepared, look, answers:[{questionId, text, why, phrases}]}]
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
 }

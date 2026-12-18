@@ -145,19 +145,19 @@ async function settleQuietly(reservationId, row) {
  * One non-streaming call (with pause_turn continuation). With `outputSchema` it sends
  * `output_config.format`, validates the reply and makes ONE repair call on invalid output (P2-2); the
  * reservation is sized for both calls.
- * @param {{tier:"strong"|"fast", feature:string, userId:string|null, system:unknown, messages:Array<object>, maxTokens:number, effort:string, tools?:Array<object>, outputSchema?:object, validate?:(json:unknown)=>boolean, signal?:AbortSignal, deadlineAt?:number, subjectId?:string|null, mockFeature?:string}} input
+ * @param {{tier:"strong"|"fast", feature:string, userId:string|null, system:unknown, messages:Array<object>, maxTokens:number, effort:string, tools?:Array<object>, outputSchema?:object, validate?:(json:unknown)=>boolean, signal?:AbortSignal, deadlineAt?:number, subjectId?:string|null, mockFeature?:string, inFlightLimit?:number}} input
  *   `outputSchema` is a schema module from ./schemas/*.js (preferred) or a raw JSON schema used with `validate`.
  * @returns {Promise<{text:string, json?:unknown, blocks:Array<object>, usage:object, model:string, costMicros:number, repaired:boolean}>}
  * @throws {AiError}
  */
 export async function runText(input) {
-  const { tier = "strong", feature, userId = null, system, maxTokens = 16000, tools, outputSchema, validate, signal, subjectId = null } = input;
+  const { tier = "strong", feature, userId = null, system, maxTokens = 16000, tools, outputSchema, validate, signal, subjectId = null, inFlightLimit = 1 } = input;
   const model = modelFor(tier);
   const deadlineAt = input.deadlineAt ?? Date.now() + AI_ATTEMPT_MS[tier === "fast" ? "fast" : "strong"];
   const calls = outputSchema ? 1 + REPAIR_RETRIES : 1;
   const jsonSchema = isSchemaModule(outputSchema) ? outputSchema.jsonSchema : outputSchema;
   const reserve = await reserveBudget({
-    userId, feature, model, subjectId,
+    userId, feature, model, subjectId, inFlightLimit,
     worstCaseMicros: calls * worstCaseMicros(model, { inputTokens: estimateInputTokens(system, input.messages, tools), maxTokens }),
   });
   if (!reserve.ok) {

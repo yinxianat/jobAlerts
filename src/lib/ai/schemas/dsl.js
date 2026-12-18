@@ -30,14 +30,16 @@ export function string({ max, nullable: canBeNull = false }) {
 
 /**
  * @param {readonly string[]} values
- * @param {{nullable?:boolean}} [options]
+ * @param {{nullable?:boolean, fallback?:string|null}} [options]
  */
-export function oneOf(values, { nullable: canBeNull = false } = {}) {
+export function oneOf(values, { nullable: canBeNull = false, fallback } = {}) {
   const allowed = new Set(values);
   return {
     json: canBeNull ? nullable({ type: "string", enum: [...values] }) : { type: "string", enum: [...values] },
     check(value, path, errors) {
       if (value === null && canBeNull) return null;
+      // `fallback` (may be null): an unknown value becomes it instead of failing the whole output.
+      if (!allowed.has(value) && fallback !== undefined) return fallback;
       if (!allowed.has(value)) {
         errors.push(`${path}: must be one of ${[...values].join(", ")}`);
         return undefined;
@@ -47,11 +49,16 @@ export function oneOf(values, { nullable: canBeNull = false } = {}) {
   };
 }
 
-/** @param {{min:number, max:number}} range */
-export function integer({ min, max }) {
+/**
+ * @param {{min:number, max:number, clamp?:boolean}} range `clamp`: a number out of range (or not whole) is pulled
+ *   into range instead of failing the whole output. For decorative values, where one odd number shouldn't cost a
+ *   slow repair call (owner report 2026-12-18: sample stories sometimes failing).
+ */
+export function integer({ min, max, clamp = false }) {
   return {
     json: { type: "integer" },
     check(value, path, errors) {
+      if (clamp && typeof value === "number" && Number.isFinite(value)) return Math.min(max, Math.max(min, Math.round(value)));
       if (!Number.isInteger(value) || value < min || value > max) {
         errors.push(`${path}: expected an integer from ${min} to ${max}`);
         return undefined;

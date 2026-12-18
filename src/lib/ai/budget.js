@@ -109,17 +109,20 @@ export const BUSY_RETRY_AFTER_S = 30;
 /**
  * Reserve a call: enforce the in-flight limit (one per user, BACKGROUND_MAX_IN_FLIGHT for background),
  * then the budget, then write an "in_flight" AiCall row holding the worst-case cost.
- * @param {{userId:string|null, feature:string, model:string, worstCaseMicros:number, subjectId?:string|null}} input
+ * `inFlightLimit` (1–3, default 1): a background job writing several parts at once for one user may hold up to
+ * that many calls; interactive calls keep the one-per-user rule.
+ * @param {{userId:string|null, feature:string, model:string, worstCaseMicros:number, subjectId?:string|null, inFlightLimit?:number}} input
  * @returns {Promise<{ok:true, reservationId:string}|{ok:false, code:"ai_budget_reached"|"ai_busy", retryAfter?:number}>}
  */
-export async function reserveBudget({ userId, feature, model, worstCaseMicros, subjectId = null }) {
+export async function reserveBudget({ userId, feature, model, worstCaseMicros, subjectId = null, inFlightLimit = 1 }) {
+  const perUser = Number.isInteger(inFlightLimit) ? Math.min(3, Math.max(1, inFlightLimit)) : 1;
   return prisma.$transaction(async (tx) => {
     const lockKey = userId ?? "__background__";
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ai:${lockKey}`}))`;
     const inFlight = await tx.aiCall.count({
       where: { userId: userId ?? null, outcome: "in_flight", createdAt: { gt: new Date(Date.now() - RESERVATION_STALE_MS) } },
     });
-    if (inFlight >= (userId ? 1 : BACKGROUND_MAX_IN_FLIGHT)) return { ok: false, code: "ai_busy", retryAfter: BUSY_RETRY_AFTER_S };
+    if (inFlight >= (userId ? perUser : BACKGROUND_MAX_IN_FLIGHT)) return { ok: false, code: "ai_busy", retryAfter: BUSY_RETRY_AFTER_S };
     const budget = await checkBudget(userId, { costMicros: worstCaseMicros, db: tx, feature });
     if (!budget.allowed) return { ok: false, code: "ai_budget_reached", retryAfter: budget.retryAfter };
     const row = await tx.aiCall.create({ data: { userId, feature, subjectId, model, outcome: "in_flight", costMicros: worstCaseMicros }, select: { id: true } });

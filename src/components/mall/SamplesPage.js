@@ -4,7 +4,8 @@
  * STORIES"). AI-written fictional people like the user (role, skills, level, career goal). Pick a person to read
  * about them, how they practiced for interviews, and their interview stories. Key phrases are highlighted in each
  * story and listed under it with Listen and Save (to My phrases). Each interview story highlights the cards it
- * shows; "Tell my version" opens that card with the same question ready. [More people] adds 2 people; [More
+ * shows; "Tell my version" opens that card with the same question ready. [More people] asks who you want to meet (job title, level, stack, product, team size, anything else; all optional)
+ * and adds 1 or 2 people; [More
  * stories] adds 3 stories to the person shown. They are clearly labelled as made up.
  *
  * Writing takes a minute or two, so each button starts a background job and the page checks back every 3 s; the
@@ -44,7 +45,7 @@ const joinSpoken = (typed, spoken) => (String(typed ?? "").trim() ? `${String(ty
 const firstName = (name) => String(name ?? "").split(" ")[0] || name;
 
 /** A card chip linking to the card. `fresh` marks a card the user hasn't started yet. */
-function CardChip({ cardKey, main = false, fresh = false }) {
+export function CardChip({ cardKey, main = false, fresh = false }) {
   const card = SKILL_CARD_BY_KEY[cardKey];
   if (!card) return null;
   return (
@@ -190,6 +191,68 @@ function StoryGroup({ title, stories, fresh, phrases, testId, controls, personId
         ))}
       </ul>
     </div>
+  );
+}
+
+/** Caps for "describe the person" (the server's DESCRIBE_FIELDS in ai/prompts/skill-avatars.js; kept in step). */
+const DESCRIBE_MAX = { title: 100, level: 80, stack: 200, product: 200, team: 100, notes: 600 };
+const EMPTY_DESCRIBE = { title: "", level: "", stack: "", product: "", team: "", notes: "" };
+
+/**
+ * [More people] opens this first (owner request 2026-12-18): describe who you want to meet, or leave it empty and
+ * the AI chooses. One or two people.
+ */
+function DescribePeople({ onMake, onClose, loading }) {
+  const [f, setF] = useState(EMPTY_DESCRIBE);
+  const [count, setCount] = useState("2");
+  const notesRef = useRef(null);
+  const edit = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  const tooLong = (k) => (f[k].length > DESCRIBE_MAX[k] ? `Keep this under ${DESCRIBE_MAX[k]} characters.` : undefined);
+  const over = Object.keys(DESCRIBE_MAX).some((k) => tooLong(k));
+  const field = (k, label, placeholder) => <TextField label={label} placeholder={placeholder} value={f[k]} onChange={edit(k)} maxLength={DESCRIBE_MAX[k] + 20} error={tooLong(k)} />;
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!over) onMake(Number(count), f);
+      }}
+      className="rounded-md border border-accent/40 bg-surface p-4"
+      data-testid="describe-people"
+    >
+      <h3 className="text-[18px] font-semibold">Who do you want to meet?</h3>
+      <p className="mt-1 text-[14px] text-muted">Describe them, or leave any box empty and the AI will choose. Their stories will come from this job.</p>
+      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+        {field("title", "Job title", "For example: Senior Backend Engineer")}
+        {field("level", "Level or experience", "For example: 8 years, senior")}
+        {field("stack", "Tech stack", "For example: Java, Spring Boot, Kafka, Kubernetes")}
+        {field("product", "Product they work on", "For example: a mobile banking app")}
+        {field("team", "Team size", "For example: 6 engineers")}
+      </div>
+      <TextArea
+        ref={notesRef}
+        className="mt-3"
+        label="Anything else (optional)"
+        placeholder="For example: moved from QA to development, works with an offshore team, leads a migration"
+        value={f.notes}
+        onChange={edit("notes")}
+        minHeight={72}
+        error={tooLong("notes")}
+        counter={{ text: `${f.notes.length}/${DESCRIBE_MAX.notes}`, over: f.notes.length > DESCRIBE_MAX.notes }}
+      />
+      <VoiceInput label="Speak about them" addLabel="Add to anything else" onAppend={(t) => setF((x) => ({ ...x, notes: joinSpoken(x.notes, t) }))} onTypeInstead={() => notesRef.current?.focus()} />
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <span className="text-[14px] font-semibold" id="describe-count">How many</span>
+        <Segmented ariaLabel="How many people" options={[{ value: "1", label: "1 person" }, { value: "2", label: "2 people" }]} value={count} onChange={setCount} />
+      </div>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <Button type="submit" loading={loading} loadingLabel="Starting…" disabled={over}>
+          {count === "1" ? "Make this person" : "Make these people"}
+        </Button>
+        <Button variant="text" onClick={onClose}>
+          Cancel
+        </Button>
+      </div>
+    </form>
   );
 }
 
@@ -339,18 +402,25 @@ function TrackView({ track, onAllowed }) {
     setAskError(null);
     setGaveUp(false);
     try {
-      const body = mode === "new" ? { track, mode, goal: goalValue.trim() || null, ...(user?.isAdmin ? { work: workValue.trim() || null } : {}) } : mode === "more_stories" ? { track, mode, personId: person?.id } : { track, mode, ...extra };
+      const body = mode === "new" ? { track, mode, goal: goalValue.trim() || null, ...(user?.isAdmin ? { work: workValue.trim() || null } : {}) } : mode === "more_stories" ? { track, mode, personId: extra.personId ?? person?.id } : { track, mode, ...extra };
       const res = await api("/api/mall/samples", { method: "POST", body, redirectOn401: false });
       setData((d) => ({ ...d, set: res.set }));
       if (mode === "new") {
         setGoal(null);
         setWork(null);
       }
+      return true;
     } catch (err) {
       setAskError({ mode, error: err });
+      return false;
     } finally {
       setBusy(null);
     }
+  }
+  const [describing, setDescribing] = useState(false);
+  async function makePeople(count, f) {
+    const describe = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.trim()]).filter(([, v]) => v));
+    if (await ask("more_people", null, { count, ...(Object.keys(describe).length ? { describe } : {}) })) setDescribing(false);
   }
   const [cancelling, setCancelling] = useState(false);
   async function cancelJob() {
@@ -400,7 +470,15 @@ function TrackView({ track, onAllowed }) {
     isRedoing: (personId, storyId) =>
       spinning && (storyId ? job?.mode === "redo_story" && job?.storyId === storyId : job?.mode === "redo_person" && job?.personId === personId),
   };
-  const RETRY = { new: () => ask("new"), more_people: () => ask("more_people"), more_stories: () => ask("more_stories"), cancel: () => cancelJob() };
+  const RETRY = { new: () => ask("new"), more_people: () => setDescribing(true), more_stories: () => ask("more_stories"), cancel: () => cancelJob() };
+  // "Try again" on a failed set repeats the ask that failed (none when its person or story is gone).
+  const retryFailed = (s) => {
+    const f = s?.failed;
+    if (!f || ["avatars_person_gone", "avatars_story_gone", "avatars_full", "ai_track_unavailable", "ai_story_unavailable", "ai_not_configured"].includes(s.errorCode)) return undefined;
+    if (f.mode === "more_people") return () => setDescribing(true);
+    if (f.mode === "new") return () => ask("new");
+    return () => ask(f.mode, null, { personId: f.personId, ...(f.mode === "redo_story" ? { storyId: f.storyId } : {}) });
+  };
   const errorFor = (mode) =>
     askError?.mode === mode || (mode === "edit" && askError?.mode?.startsWith("redo_")) ? (
       <ErrorAlert error={askError.error} onRetry={RETRY[mode]} onDismiss={() => setAskError(null)} compact className="mt-3" />
@@ -519,7 +597,7 @@ function TrackView({ track, onAllowed }) {
           {errorFor("cancel")}
           {errorFor("edit")}
           {set?.status === "failed" && !dismissed && !askError ? (
-            <ErrorAlert error={new ApiError({ code: set.errorCode || "avatars_failed" })} onDismiss={() => setDismissed(true)} compact />
+            <ErrorAlert error={new ApiError({ code: set.errorCode || "avatars_failed" })} onRetry={retryFailed(set)} onDismiss={() => setDismissed(true)} compact />
           ) : null}
 
           {avatars.length ? (
@@ -552,11 +630,21 @@ function TrackView({ track, onAllowed }) {
                   ))}
                 </div>
                 {canAi && avatars.length < limits.people ? (
-                  <Button variant="secondary" icon="plus" className="min-h-[56px]" onClick={() => ask("more_people")} loading={loadingFor("more_people")} loadingLabel="Adding people…" disabled={working && !loadingFor("more_people")}>
+                  <Button
+                    variant="secondary"
+                    icon="plus"
+                    className="min-h-[56px]"
+                    onClick={() => setDescribing((d) => !d)}
+                    aria-expanded={describing}
+                    loading={loadingFor("more_people")}
+                    loadingLabel="Adding people…"
+                    disabled={working && !loadingFor("more_people")}
+                  >
                     More people
                   </Button>
                 ) : null}
               </div>
+              {describing && !working ? <DescribePeople onMake={makePeople} onClose={() => setDescribing(false)} loading={busy === "more_people"} /> : null}
               {errorFor("more_people")}
               {person ? (
                 <Person

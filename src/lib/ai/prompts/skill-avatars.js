@@ -7,7 +7,8 @@
  *
  * Three asks, one rule set:
  * - new: 3 people, each with 1 about, 1 practice and 3 interview stories.
- * - more_people: 2 more people, unlike the ones the user already has.
+ * - more_people: 1 or 2 more people, unlike the ones the user already has; optionally matching the user's description
+ *   of the person they want (job title, level, tech stack, product, team size, notes; owner request 2026-12-18).
  * - more_stories: 3 more stories for one person (1 practice, 2 interview), on cards and questions they haven't used.
  * - redo_person: 1 new person to replace one the user wants regenerated (owner request 2026-12-16).
  * - redo_story: 1 new story of the same kind to replace one of a person's stories.
@@ -37,6 +38,9 @@ export const AVATAR_CAPS = Object.freeze({
 export const AVATAR_INPUT = Object.freeze({ listItems: 12, item: 80, stories: 40, goal: 200, work: 3000, people: 12, personStories: 15 });
 /** Collections: "me" = people like the user; "ai" = AI engineering, built from very hard AI interview questions. */
 export const AVATAR_TRACKS = Object.freeze(["me", "ai"]);
+/** "Describe the person" fields for more_people, and their caps. */
+export const DESCRIBE_FIELDS = Object.freeze({ title: 100, level: 80, stack: 200, product: 200, team: 100, notes: 600 });
+const DESCRIBE_LABEL = { title: "Job title", level: "Level or experience", stack: "Tech stack", product: "Product they work on", team: "Team size", notes: "Anything else" };
 /** Story kinds. */
 export const STORY_KINDS = Object.freeze(["about", "practice", "interview"]);
 /** The avatar picture's parts (components/mall/Avatar.js draws them). */
@@ -75,6 +79,30 @@ const ASK = {
   more_stories: "Write 3 more stories for the one person in the person block, in their voice and consistent with their bio: 1 practice story about another part of how they practiced, then 2 interview stories on cards and questions they haven't used yet (their existing story titles and questions are in the block). Answer as {\"stories\": [...]}.",
 };
 
+/**
+ * New people are written one per call, in parallel (owner report 2026-12-18: one long call for 3 people × 5
+ * stories was slow and one bad answer failed the whole set). Each call gets a slot: which person it is, the angle
+ * that keeps them different from the others, and the first letter of their first name so names don't repeat.
+ */
+const SLOT_ANGLES = {
+  new: [
+    "works like the user: the same kind of role and level, in a similar team",
+    "the same kind of role in a different setting (company size, team or background)",
+    "a step ahead on the user's career goal (or one level above the user if no goal is given)",
+  ],
+  more_people: ["a fresh angle, unlike the people the user already has", "another fresh angle, different again"],
+};
+
+/** The ask for one new person (modes new and more_people). */
+function personAsk(mode, slot, described) {
+  const angles = SLOT_ANGLES[mode] ?? SLOT_ANGLES.more_people;
+  const angle = angles[slot.index % angles.length];
+  const want = described
+    ? " The user described the person they want in the requested_person block: match every detail they gave (job title, level, tech stack, product, team size, anything else) and make the stories come from that job, that stack, that product and that team; choose anything they left out so it fits. Their stories should use the named technologies concretely. If the description names a real employer, describe it generically instead."
+    : "";
+  return `Person slot: ${slot.index}. Write exactly 1 person: person ${slot.index + 1} of ${slot.of}, each written separately at the same time. Angle: ${angle}. Their first name starts with the letter ${slot.initial}. They must differ from the people in the existing_people block (if any).${want} They have exactly 5 stories: 1 about, 1 practice, then 3 interview stories. Answer as {"avatars": [one person]}.`;
+}
+
 function list(values) {
   return (Array.isArray(values) ? values : [])
     .map((v) => String(v ?? "").trim().slice(0, AVATAR_INPUT.item))
@@ -85,7 +113,8 @@ function list(values) {
 
 /**
  * @param {{
- *   mode?:"new"|"more_people"|"more_stories",
+ *   mode?:"new"|"more_people"|"more_stories"|"redo_person"|"redo_story",
+ *   describe?:Record<string, string>|null, slot?:{index:number, of:number, initial:string}|null,
  *   track?:"me"|"ai",
  *   profile:{titles?:string[], skills?:string[], seniorities?:string[], roleFamilies?:string[]}|null,
  *   prefs:{techStack?:string[], level?:string|null, roles?:string[], industries?:string[]}|null,
@@ -98,7 +127,7 @@ function list(values) {
  * }} input
  * @returns {{system:string, messages:Array<{role:"user", content:string}>}}
  */
-export function buildAvatarsPrompt({ mode = "new", track = "me", profile, prefs, goal, work = null, stories, gaps, people = [], person = null, replace = null }) {
+export function buildAvatarsPrompt({ mode = "new", track = "me", describe = null, slot = null, profile, prefs, goal, work = null, stories, gaps, people = [], person = null, replace = null }) {
   const about = [
     ["Job titles", list(profile?.titles)],
     ["Role families", list(profile?.roleFamilies)],
@@ -119,6 +148,10 @@ export function buildAvatarsPrompt({ mode = "new", track = "me", profile, prefs,
   if ((mode === "more_people" || mode === "redo_person") && people.length) {
     items.push({ label: "existing_people", text: people.slice(0, AVATAR_INPUT.people).map((p) => `- ${p.name}, ${p.role}`).join("\n") });
   }
+  const described = mode === "more_people" && describe ? Object.keys(DESCRIBE_FIELDS).filter((k) => describe[k]) : [];
+  if (described.length) {
+    items.push({ label: "requested_person", text: described.map((k) => `${DESCRIBE_LABEL[k]}: ${String(describe[k]).slice(0, DESCRIBE_FIELDS[k])}`).join("\n") });
+  }
   if (mode === "redo_person" && replace) {
     items.push({ label: "replace", text: `Name: ${replace.name}\nRole: ${replace.role}\nBio: ${replace.bio}` });
   }
@@ -133,7 +166,7 @@ export function buildAvatarsPrompt({ mode = "new", track = "me", profile, prefs,
 
   const cards = STORY_TAGS.map((t) => `- ${t.key}: ${t.label}`).join("\n");
   const ask = [
-    `Track: ${track === "ai" ? "ai" : "me"}. Mode: ${mode}. ${ASK[mode] ?? ASK.new}`,
+    `Track: ${track === "ai" ? "ai" : "me"}. Mode: ${mode}. ${(mode === "new" || mode === "more_people") && slot ? personAsk(mode, slot, described.length > 0) : ASK[mode] ?? ASK.new}`,
     `Card list (key: name):\n${cards}`,
     `Cards the user has not started yet: ${gaps.length ? gaps.join(", ") : "none"}`,
     goal ? "The user's career goal is in the career_goal block." : "The user gave no career goal: make one new person a step ahead in the same track.",
@@ -144,19 +177,20 @@ export function buildAvatarsPrompt({ mode = "new", track = "me", profile, prefs,
   return { system: `${rules}\n\n${fence.rule}`, messages: [{ role: "user", content: `${ask}\n\n${fence.data}` }] };
 }
 
+// Decorative: an out-of-range number is clamped, never a reason to fail the set.
 const look = object({
-  skin: integer({ min: 1, max: 6 }),
-  hair: oneOf(AVATAR_HAIR),
-  hairColor: integer({ min: 1, max: 5 }),
-  shirt: integer({ min: 1, max: 6 }),
-  extra: oneOf(AVATAR_EXTRA),
+  skin: integer({ min: 1, max: 6, clamp: true }),
+  hair: oneOf(AVATAR_HAIR, { fallback: AVATAR_HAIR[0] }),
+  hairColor: integer({ min: 1, max: 5, clamp: true }),
+  shirt: integer({ min: 1, max: 6, clamp: true }),
+  extra: oneOf(AVATAR_EXTRA, { fallback: AVATAR_EXTRA[0] }),
 });
 
 const story = object({
-  kind: oneOf(STORY_KINDS),
+  kind: oneOf(STORY_KINDS, { fallback: "interview" }), // unknown: treated as interview (then it needs a card)
   title: string({ max: AVATAR_CAPS.title }),
   question: string({ max: AVATAR_CAPS.question }),
-  cards: array(oneOf(STORY_TAG_KEYS), { max: AVATAR_CAPS.cards }),
+  cards: array(oneOf(STORY_TAG_KEYS, { fallback: null }), { max: AVATAR_CAPS.cards }), // unknown cards dropped
   text: string({ max: AVATAR_CAPS.text }),
   why: string({ max: AVATAR_CAPS.why }),
   phrases: array(string({ max: AVATAR_CAPS.phrase }), { max: AVATAR_CAPS.phrases }),
@@ -169,7 +203,7 @@ const avatar = object({
   bio: string({ max: AVATAR_CAPS.bio }),
   goal: string({ max: AVATAR_CAPS.goal }),
   forYou: string({ max: AVATAR_CAPS.forYou }),
-  highlights: array(oneOf(STORY_TAG_KEYS), { max: AVATAR_CAPS.highlights }),
+  highlights: array(oneOf(STORY_TAG_KEYS, { fallback: null }), { max: AVATAR_CAPS.highlights }),
   look,
   stories: array(story, { max: AVATAR_CAPS.stories }),
 });
@@ -182,18 +216,27 @@ const avatar = object({
  */
 export function cleanStory(s) {
   const text = String(s.text ?? "").trim();
-  const cards = [...new Set(s.cards ?? [])];
+  const cards = [...new Set((s.cards ?? []).filter(Boolean))];
   if (!text || (s.kind === "interview" && !cards.length)) return null;
+  return { ...s, text, cards, phrases: exactPhrases(text, s.phrases, AVATAR_CAPS.phrases) };
+}
+
+/**
+ * The key phrases that appear in `text` exactly, in order given, without overlaps, at most `max` (the page
+ * highlights them). Shared with Job prep answers.
+ * @param {string} text @param {unknown[]|undefined} given @param {number} max
+ */
+export function exactPhrases(text, given, max) {
   const phrases = [];
   const taken = [];
-  for (const raw of s.phrases ?? []) {
+  for (const raw of given ?? []) {
     const p = String(raw ?? "").trim();
     const at = p.length >= 3 ? text.indexOf(p) : -1;
     if (at < 0 || phrases.includes(p) || taken.some(([a, b]) => at < b && a < at + p.length)) continue;
     phrases.push(p);
     taken.push([at, at + p.length]);
   }
-  return { ...s, text, cards, phrases: phrases.slice(0, AVATAR_CAPS.phrases) };
+  return phrases.slice(0, max);
 }
 
 /** Build a short sample text with known key phrases (mock fixture). */
@@ -250,20 +293,29 @@ function avatarsMockFrom(all) {
     const done = (block("person").match(/^- /gm) ?? []).length;
     return { stories: [mockStory("practice", null, done + 1, name), mockStory("interview", pick(done), done + 2, name, ai), mockStory("interview", pick(done + 1), done + 3, name, ai)] };
   }
-  const names = mode === "more_people" ? ["Kenji W.", "Amara O."] : ["Maya R.", "Tomás L.", "Priya S."];
+  const wanted = block("requested_person");
+  const wantedTitle = (wanted.match(/Job title: (.+)/) ?? [])[1]?.trim();
+  const wantedProduct = (wanted.match(/Product they work on: (.+)/) ?? [])[1]?.trim();
+  const wantedTeam = (wanted.match(/Team size: (.+)/) ?? [])[1]?.trim();
   const offset = mode === "more_people" ? 3 : 0;
+  const names = mode === "more_people" ? ["Kenji W.", "Amara O."] : ["Maya R.", "Tomás L.", "Priya S."];
   const person = (i, name) => ({
     name,
-    role: i === 2 ? `Senior ${role}` : role,
+    role: wantedTitle || (i === 2 ? `Senior ${role}` : role),
     level: i === 2 ? "A step ahead" : "Same level as you",
-    bio: field ? `${name} works on ${field}, like you.` : `${name} builds backend services at a mid-size online store.`,
+    bio: wantedProduct
+      ? `${name} works on ${wantedProduct}${wantedTeam ? ` in a team of ${wantedTeam}` : ""}.`
+      : field ? `${name} works on ${field}, like you.` : `${name} builds backend services at a mid-size online store.`,
     goal: i === 2 && goal ? goal : "Grow into a tech lead role.",
     forYou: i === 2 ? "A step ahead on the path you want." : "Works like you, in a similar team.",
     highlights: [pick(i + offset), pick(i + offset + 1)],
     look: { skin: ((i + offset) % 6) + 1, hair: AVATAR_HAIR[(i + offset) % 5], hairColor: ((i + offset) % 5) + 1, shirt: ((i + offset + 1) % 6) + 1, extra: AVATAR_EXTRA[(i + offset + 1) % 4] },
     stories: [mockStory("about", null, 1, name), mockStory("practice", null, 1, name), ...[0, 1, 2].map((j) => mockStory("interview", pick(i + offset + j), j + 1, name, ai))],
   });
-  return { avatars: names.map((n, i) => person(i, n)) };
+  // One person per call (the slot says which); `__failslot1__` in the user's goal makes slot 1 fail (tests).
+  const slot = Number((text.match(/Person slot: (\d+)\./) ?? [])[1] ?? 0);
+  if (text.includes("__failslot1__") && slot === 1) return { avatars: [] };
+  return { avatars: [person(slot, names[slot % names.length])] };
 }
 
 const peopleBase = defineSchema({
@@ -272,7 +324,7 @@ const peopleBase = defineSchema({
   root: object({ avatars: array(avatar, { max: AVATAR_CAPS.avatars }) }),
   refine(value, errors) {
     value.avatars = value.avatars
-      .map((a) => ({ ...a, highlights: [...new Set(a.highlights)], stories: a.stories.map(cleanStory).filter(Boolean) }))
+      .map((a) => ({ ...a, highlights: [...new Set(a.highlights.filter(Boolean))], stories: a.stories.map(cleanStory).filter(Boolean) }))
       .filter((a) => a.name.trim() && a.stories.length);
     if (!value.avatars.length) errors.push("$.avatars: at least one person with a story is needed");
   },

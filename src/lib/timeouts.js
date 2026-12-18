@@ -59,6 +59,7 @@ export const WORK_TIMEOUT_MS = Object.freeze({
   "match.ai": 120 * SECOND,
   "feed.generate": 120 * SECOND, // DQ-2
   "mall.avatars": 300 * SECOND, // Skill Mall sample stories: 3 people × 5 stories, strong tier
+  "mall.prep": 330 * SECOND, // Skill Mall job prep: questions, then 3 candidates in parallel, strong tier
 });
 /** Phase 2 research sub-budgets (V1-26); their sum must stay under each research item's timeout. */
 export const RESEARCH_GATHER_MS = 110 * SECOND;

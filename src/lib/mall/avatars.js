@@ -13,14 +13,14 @@
 import prisma from "../db.js";
 import { FeatureError } from "../catalog/error-codes.js";
 import { STORY_TAG_KEYS } from "../catalog/stories.js";
-import { runText } from "../ai/client.js";
+import { runTextWhenFree } from "../ai/when-free.js";
 import { cancel, enqueue, withUserWorkLock } from "../jobs/queue.js";
 import { getWorkerStatus } from "../admin/diagnostics.js";
 import { logger } from "../logger.js";
 import { limitsApply } from "../auth/limit-policy.js";
 import { secondsUntilLocalMidnight, startOfLocalDay } from "../time.js";
 import { randomUUID } from "node:crypto";
-import { AVATAR_INPUT, AVATAR_MODES, AVATAR_TOTALS, AVATAR_TRACKS, buildAvatarsPrompt, skillAvatarStoriesSchema, skillAvatarsSchema } from "../ai/prompts/skill-avatars.js";
+import { AVATAR_INPUT, AVATAR_MODES, AVATAR_TOTALS, AVATAR_TRACKS, DESCRIBE_FIELDS, buildAvatarsPrompt, skillAvatarStoriesSchema, skillAvatarsSchema } from "../ai/prompts/skill-avatars.js";
 import { aiFailure, assertStoryAi } from "../stories/polish.js";
 import { cleanText } from "../stories/validate.js";
 
@@ -68,7 +68,8 @@ async function assertTrack(user, track, goal = null) {
 
 /**
  * Body of POST /api/mall/samples: `{track?: "me"|"ai", mode?: "new"|"more_people"|"more_stories", goal?: string ≤ 200, work?: string ≤ 3000,
- * personId?}`. `work` is admin-only (owner decision 2026-12-16; ignored for other users). The goal and work are used by "new" only (more people and stories keep the saved ones);
+ * personId?, storyId?, count?: 1|2, describe?: {title?, level?, stack?, product?, team?, notes?}}`. `count` and
+ * `describe` are for "more_people" (owner request 2026-12-18: describe the person you want). `work` is admin-only (owner decision 2026-12-16; ignored for other users). The goal and work are used by "new" only (more people and stories keep the saved ones);
  * "more_stories" needs the person's id.
  * @param {unknown} body
  * @returns {{ok:true, value:{track:string, mode:string, goal:string|null, work:string|null, personId:string|null}} | {ok:false, field:string, message:string}}
@@ -101,7 +102,23 @@ export function validateAvatarsRequest(body) {
   if (goal.error) return goal.error;
   const work = text("work", AVATAR_INPUT.work, "work description");
   if (work.error) return work.error;
-  return { ok: true, value: { track, mode, goal: goal.value, work: work.value, personId, storyId } };
+  const count = b.count ?? 2;
+  if (count !== 1 && count !== 2) return { ok: false, field: "count", message: "Choose 1 or 2 people." };
+  let describe = null;
+  if (b.describe != null) {
+    if (typeof b.describe !== "object" || Array.isArray(b.describe)) return { ok: false, field: "describe", message: "Describe the person in the boxes." };
+    describe = {};
+    for (const [key, max] of Object.entries(DESCRIBE_FIELDS)) {
+      const raw = b.describe[key] ?? null;
+      if (raw === null) continue;
+      if (typeof raw !== "string" || raw.includes("\u0000")) return { ok: false, field: `describe.${key}`, message: "Write the description as plain text." };
+      const v = cleanText(raw).trim();
+      if (v.length > max) return { ok: false, field: `describe.${key}`, message: `Keep this under ${max} characters.` };
+      if (v) describe[key] = v;
+    }
+    if (!Object.keys(describe).length) describe = null;
+  }
+  return { ok: true, value: { track, mode, goal: goal.value, work: work.value, personId, storyId, ...(mode === "more_people" ? { count, describe } : {}) } };
 }
 
 const isId = (v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(v);
@@ -139,12 +156,17 @@ function setView(row, status = row?.status, item = null) {
     work: row.work ?? null,
     avatars: normalizePeople(row.avatars),
     status,
-    job: generating && row.job && typeof row.job === "object" ? { mode: row.job.mode ?? "new", personId: row.job.personId ?? null } : null,
+    job:
+      generating && row.job && typeof row.job === "object"
+        ? { mode: row.job.mode ?? "new", personId: row.job.personId ?? null, storyId: row.job.storyId ?? null, ...(row.job.mode === "more_people" ? { count: row.job.count === 1 ? 1 : 2 } : {}) }
+        : null,
     // While generating: "queued" (waiting for the background worker) or "running", and how long it has waited,
     // so the page can say when the worker isn't picking tasks up instead of spinning forever.
     phase: generating && item ? (item.status === "RUNNING" ? "running" : "queued") : null,
     waitedMs: generating && item ? Math.max(0, Date.now() - new Date(item.createdAt).getTime()) : null,
     errorCode: status === "failed" ? row.errorCode ?? "avatars_failed" : null,
+    // What the failed ask was, so the page can offer "Try again" for it.
+    failed: status === "failed" && row.job && typeof row.job === "object" ? { mode: row.job.mode ?? "new", personId: row.job.personId ?? null, storyId: row.job.storyId ?? null } : status === "failed" ? { mode: "new", personId: null, storyId: null } : null,
     createdAt: row.createdAt,
     limits: AVATAR_TOTALS,
   };
@@ -200,9 +222,13 @@ export async function cancelAvatarJob(user, track = "me") {
   return getAvatarSet(user, track);
 }
 
-/** @returns {Promise<number>} sets made today (schedule-zone day, both collections); budget-blocked calls don't count */
+/**
+ * Asks made today (schedule-zone day, both collections), counted as work items, not AI calls: one ask makes up to
+ * 3 calls in parallel (2026-12-18). An ask cancelled before the worker started it doesn't count.
+ * @returns {Promise<number>}
+ */
 export async function avatarSetsToday(userId) {
-  return prisma.aiCall.count({ where: { userId, feature: AVATARS_AI_FEATURE, createdAt: { gte: startOfLocalDay() }, outcome: { not: "budget_blocked" } } });
+  return prisma.workItem.count({ where: { type: AVATARS_WORK_TYPE, requestedById: userId, createdAt: { gte: startOfLocalDay() }, NOT: { status: "CANCELLED", attempts: 0 } } });
 }
 
 /**
@@ -214,7 +240,7 @@ export async function avatarSetsToday(userId) {
  * @throws {FeatureError} 403/503 story AI errors; 403 ai_track_unavailable; 429 avatars_daily_limit; 404 the person
  *   is gone; 409 avatars_full; WorkError too_many_active_work
  */
-export async function startAvatarSet(user, { track = "me", mode = "new", goal = null, work = null, personId = null, storyId = null }) {
+export async function startAvatarSet(user, { track = "me", mode = "new", goal = null, work = null, personId = null, storyId = null, count = 2, describe = null }) {
   assertStoryAi(user);
   await assertTrack(user, track, goal);
   if (limitsApply(user) && (await avatarSetsToday(user.id)) >= AVATARS_DAILY_LIMIT) {
@@ -233,7 +259,12 @@ export async function startAvatarSet(user, { track = "me", mode = "new", goal = 
       if (ask === "more_stories" && person.stories.length >= AVATAR_TOTALS.storiesPerPerson) throw new FeatureError(409, "avatars_full");
       if (ask === "redo_story" && !person.stories.some((st) => st.id === storyId)) throw new FeatureError(404, "not_found", "This story isn't there any more.");
     }
-    const job = { mode: ask, ...(ask === "new" || ask === "more_people" ? {} : { personId }), ...(ask === "redo_story" ? { storyId } : {}) };
+    const job = {
+      mode: ask,
+      ...(ask === "new" || ask === "more_people" ? {} : { personId }),
+      ...(ask === "redo_story" ? { storyId } : {}),
+      ...(ask === "more_people" ? { count, ...(describe ? { describe } : {}) } : {}),
+    };
     const data = { status: "generating", errorCode: null, job, ...(ask === "new" ? { goal, work: user.role === "ADMIN" ? work : null } : {}) };
     const saved = await tx.skillAvatarSet.upsert({ where: setKey(user.id, track), create: { userId: user.id, track, ...data }, update: data });
     await enqueue(AVATARS_WORK_TYPE, { userId: user.id, track }, { tx, requestedById: user.id, dedupeKey: dedupeKey(user.id, track) });
@@ -242,7 +273,22 @@ export async function startAvatarSet(user, { track = "me", mode = "new", goal = 
   return { set: setView(row, row.status, await activeItem(user.id, track)) };
 }
 
-const TOKENS = { new: 12_000, more_people: 8_000, more_stories: 4_000, redo_person: 5_000, redo_story: 2_000 };
+// Per call. New people are one call each (in parallel), so a person's 5 stories get the whole budget instead of
+// sharing 12k tokens with two others (owner report 2026-12-18: sets sometimes failing or cut short).
+const TOKENS = { person: 8_000, more_stories: 6_000, redo_person: 8_000, redo_story: 3_000 };
+/** First letters given to the parallel people so their names don't repeat (they can't see each other). */
+const INITIALS = ["M", "T", "P", "K", "A", "L", "D", "S", "R", "J", "N", "E"];
+
+/** A worker failure as a code the page has words for: AI codes as they are, anything else avatars_failed. */
+export function avatarFailureCode(err) {
+  const mapped = aiFailure(err);
+  const code = typeof mapped?.code === "string" ? mapped.code : null;
+  return code && AVATAR_FAILURE_CODES.has(code) ? code : "avatars_failed";
+}
+const AVATAR_FAILURE_CODES = new Set([
+  "ai_busy", "ai_budget_reached", "ai_refused", "invalid_output", "ai_unavailable", "ai_story_unavailable",
+  "ai_not_configured", "ai_track_unavailable", "avatars_full", "avatars_person_gone", "avatars_story_gone",
+]);
 
 /**
  * The worker's half (`mall.avatars {userId, track}`): does the saved ask (`job`) and marks the set ready, or marks it
@@ -265,9 +311,9 @@ export async function runAvatarGeneration({ userId, track: rawTrack = "me" }, { 
     assertStoryAi(user);
     await assertTrack(user, track);
     const person = set.job?.personId ? people.find((p) => p.id === set.job.personId) : null;
-    if (mode !== "new" && mode !== "more_people" && !person) throw new FeatureError(404, "not_found", "This person isn't in your sample stories any more.");
+    if (mode !== "new" && mode !== "more_people" && !person) throw new FeatureError(404, "avatars_person_gone", "This person isn't in your sample stories any more.");
     const oldStory = mode === "redo_story" ? person.stories.find((st) => st.id === set.job?.storyId) : null;
-    if (mode === "redo_story" && !oldStory) throw new FeatureError(404, "not_found", "This story isn't there any more.");
+    if (mode === "redo_story" && !oldStory) throw new FeatureError(404, "avatars_story_gone", "This story isn't there any more.");
     const [profile, prefs, stories] = await Promise.all([
       prisma.profile.findUnique({ where: { userId }, select: { titles: true, skills: true, seniorities: true, roleFamilies: true } }),
       prisma.feedPreference.findUnique({ where: { userId }, select: { techStack: true, level: true, roles: true, industries: true } }),
@@ -275,40 +321,56 @@ export async function runAvatarGeneration({ userId, track: rawTrack = "me" }, { 
     ]);
     const started = new Set(stories.flatMap((s) => s.tags)); // the prompt itself gets the newest 40 titles
     const gaps = STORY_TAG_KEYS.filter((k) => !started.has(k));
-    const res = await runText({
-      tier: "strong", feature: AVATARS_AI_FEATURE, userId,
-      ...buildAvatarsPrompt({ mode, track, profile, prefs, goal: set.goal, work: user.role === "ADMIN" ? set.work : null, stories, gaps, people, person: mode === "redo_person" ? null : person, replace: mode === "redo_person" ? person : oldStory }),
-      maxTokens: TOKENS[mode], effort: "medium", outputSchema: mode === "more_stories" || mode === "redo_story" ? skillAvatarStoriesSchema : skillAvatarsSchema,
+    const base = { mode, track, describe: set.job?.describe ?? null, profile, prefs, goal: set.goal, work: user.role === "ADMIN" ? set.work : null, stories, gaps, people };
+    // Up to 3 calls at once for this job (one per new person); waits its turn when the user's other AI work is busy.
+    const call = (prompt, maxTokens, outputSchema) => runTextWhenFree({
+      tier: "strong", feature: AVATARS_AI_FEATURE, userId, ...buildAvatarsPrompt(prompt),
+      maxTokens, effort: "medium", outputSchema, inFlightLimit: 3,
       deadlineAt: Number.isFinite(deadlineAt) ? deadlineAt : Date.now() + 290_000, signal,
     });
-    if (mode === "redo_story") {
-      const [fresh] = withIds(res.json.stories.slice(0, 1));
-      added = 1;
-      people = people.map((p) => (p.id === person.id ? { ...p, stories: p.stories.map((st) => (st.id === oldStory.id ? fresh : st)) } : p));
-    } else if (mode === "redo_person") {
-      const fresh = newPerson(res.json.avatars[0]);
-      added = 1;
-      people = people.map((p) => (p.id === person.id ? fresh : p));
-    } else if (mode === "more_stories") {
-      const room = AVATAR_TOTALS.storiesPerPerson - person.stories.length;
-      const more = withIds(res.json.stories.slice(0, Math.max(0, room)));
-      added = more.length;
-      people = people.map((p) => (p.id === person.id ? { ...p, stories: [...p.stories, ...more] } : p));
+    if (mode === "new" || mode === "more_people") {
+      const room = Math.max(0, AVATAR_TOTALS.people - (mode === "new" ? 0 : people.length));
+      const want = Math.min(room, mode === "new" ? 3 : set.job?.count === 1 ? 1 : 2);
+      if (want === 0) throw new FeatureError(409, "avatars_full", "You already have the most sample people.");
+      const used = new Set(people.map((p) => p.name?.[0]));
+      const initials = [...INITIALS.filter((c) => !used.has(c)), ...INITIALS].slice(0, want);
+      const settled = await Promise.allSettled(initials.map((initial, index) =>
+        call({ ...base, person: null, replace: null, slot: { index, of: want, initial } }, TOKENS.person, skillAvatarsSchema)));
+      const fresh = settled.flatMap((r) => (r.status === "fulfilled" ? r.value.json.avatars.slice(0, 1) : [])).map(newPerson);
+      const failures = settled.filter((r) => r.status === "rejected").map((r) => r.reason);
+      // Keep whoever came out; fail only when nobody did (with the first failure's reason).
+      if (!fresh.length) throw failures[0] ?? new FeatureError(502, "avatars_failed", "No sample people came back.");
+      if (failures.length) logger.warn("mall", "Some sample people failed", { failed: failures.length, kept: fresh.length, code: avatarFailureCode(failures[0]), mode, track });
+      added = fresh.length;
+      people = mode === "new" ? fresh : [...people, ...fresh];
     } else {
-      const fresh = res.json.avatars.map(newPerson);
-      const kept = mode === "new" ? [] : people;
-      const more = fresh.slice(0, Math.max(0, AVATAR_TOTALS.people - kept.length));
-      added = more.length;
-      people = [...kept, ...more];
+      const res = await call(
+        { ...base, person: mode === "redo_person" ? null : person, replace: mode === "redo_person" ? person : oldStory },
+        TOKENS[mode], mode === "redo_person" ? skillAvatarsSchema : skillAvatarStoriesSchema,
+      );
+      if (!(mode === "redo_person" ? res.json.avatars : res.json.stories).length) throw new FeatureError(502, "avatars_failed", "Nothing came back.");
+      if (mode === "redo_story") {
+        const [fresh] = withIds(res.json.stories.slice(0, 1));
+        added = 1;
+        people = people.map((p) => (p.id === person.id ? { ...p, stories: p.stories.map((st) => (st.id === oldStory.id ? fresh : st)) } : p));
+      } else if (mode === "redo_person") {
+        const fresh = newPerson(res.json.avatars[0]);
+        added = 1;
+        people = people.map((p) => (p.id === person.id ? fresh : p));
+      } else if (mode === "more_stories") {
+        const room = AVATAR_TOTALS.storiesPerPerson - person.stories.length;
+        const more = withIds(res.json.stories.slice(0, Math.max(0, room)));
+        added = more.length;
+        people = people.map((p) => (p.id === person.id ? { ...p, stories: [...p.stories, ...more] } : p));
+      }
     }
   } catch (err) {
-    const mapped = aiFailure(err);
-    errorCode = typeof mapped?.code === "string" ? mapped.code : "avatars_failed";
+    errorCode = avatarFailureCode(err);
     // Fixed message; kind and code only (no prompt or output text).
     logger.warn("mall", "Sample stories failed", { kind: err?.kind ?? err?.name, code: errorCode, mode, track });
   }
   const data = errorCode
-    ? { status: "failed", errorCode, job: null }
+    ? { status: "failed", errorCode, job: { mode, personId: set.job?.personId ?? null, storyId: set.job?.storyId ?? null, failed: true } }
     : { avatars: people, status: "ready", errorCode: null, job: null, ...(mode === "new" ? { createdAt: new Date() } : {}) };
   // Only the ask this item started: a newer POST can't be overwritten by an older item.
   await prisma.skillAvatarSet.updateMany({ where: { userId, track, status: "generating" }, data });
