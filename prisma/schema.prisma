@@ -200,6 +200,8 @@ model User {
   skillSamples   SkillSample[]
   skillAvatarSets SkillAvatarSet[]
   jobPreps        JobPrep[]
+  talkRooms       TalkRoom[]
+  talks           Talk[]
 }
 
 model Session {
@@ -875,5 +877,49 @@ model JobPrep {
   updatedAt  DateTime @updatedAt
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@index([userId, createdAt])
+}
+
+/// Skill Mall "Daily talk" (owner request 2026-12-21): a room is the user's settings for what their sample people
+/// talk about (industry, product, role, level, stack). Owner-only; nothing here is shown to anyone else.
+model TalkRoom {
+  id           String   @id @default(cuid())
+  userId       String
+  name         String
+  industry     String? // ≤ 100
+  product      String? // ≤ 150
+  details      String? // ≤ 2000, product details (fenced as untrusted for the AI)
+  role         String? // ≤ 100
+  level        String? // ≤ 80
+  stack        String? // ≤ 300
+  useWork      Boolean  @default(false) // admins only: add their "Your work" text (sample stories) to the prompt
+  lastOpenedAt DateTime @default(now()) // the 06:00 run makes talks only for rooms opened in the last 7 days
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  talks        Talk[]
+
+  @@index([userId])
+  @@index([lastOpenedAt])
+}
+
+/// One day's conversation in a room: the AI people's messages and the user's, in rounds.
+model Talk {
+  id        String   @id @default(cuid())
+  roomId    String
+  userId    String
+  localDate String // YYYY-MM-DD in the schedule time zone
+  topic     String?
+  speakers  Json     @default("[]") // [{id, name, role, level, look, guest}]
+  messages  Json     @default("[]") // [{id, by: speakerId|"you", text, phrases, cards, kind, toYou, round}]
+  status    String   @default("generating") // generating|ready|failed
+  errorCode String?
+  job       Json? // {mode: "start"|"reply"} while writing; {mode, failed:true} after a failure
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  room      TalkRoom @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, localDate])
   @@index([userId, createdAt])
 }

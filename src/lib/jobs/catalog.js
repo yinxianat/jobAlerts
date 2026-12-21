@@ -26,6 +26,7 @@ export const WORK_TYPES = Object.freeze({
   "feed.generate": def("feed.generate", PRIORITY.FEED, 1), // DQ-2: never retried automatically (no double charge)
   "mall.avatars": def("mall.avatars", PRIORITY.FEED, 1), // Skill Mall sample stories: never retried (no double charge)
   "mall.prep": def("mall.prep", PRIORITY.FEED, 1), // Skill Mall job prep: never retried (no double charge)
+  "mall.talk": def("mall.talk", PRIORITY.FEED, 1), // Skill Mall daily talk: never retried (no double charge)
 });
 
 /** Defaults for a type not in the catalog. */

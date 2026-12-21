@@ -68,6 +68,16 @@ export function integer({ min, max, clamp = false }) {
   };
 }
 
+/** A true/false flag; anything else reads as false (a decorative flag shouldn't cost a repair call). */
+export function boolean() {
+  return {
+    json: { type: "boolean" },
+    check(value) {
+      return value === true;
+    },
+  };
+}
+
 /** @param {object} item @param {{max:number}} options */
 export function array(item, { max }) {
   return {

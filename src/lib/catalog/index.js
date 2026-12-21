@@ -98,6 +98,7 @@ export const WORK_TYPES = Object.freeze({
   FEED_GENERATE: "feed.generate", // Daily Questions (DQ-2)
   MALL_AVATARS: "mall.avatars", // Skill Mall sample stories (2026-12-16)
   MALL_PREP: "mall.prep", // Skill Mall job prep (2026-12-18)
+  MALL_TALK: "mall.talk", // Skill Mall daily talk (2026-12-21)
 });
 
 /** Work priorities (plan §19.1, ENG-2: match.watch is 2 because the user is waiting). */

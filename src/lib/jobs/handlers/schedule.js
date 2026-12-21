@@ -10,6 +10,7 @@ import { enqueue } from "../queue.js";
 import { activeSourceIds, createRunWithChecks, finishRunIfDone, sweepUnfinishedRuns } from "../../sources/runs.js";
 import { PRIORITY, WORK_TYPES } from "../../catalog/index.js";
 import { RUN_TX } from "../../timeouts.js";
+import { enqueueDailyTalks as makeDailyTalks } from "../../mall/talk.js";
 
 /**
  * @param {{localDate:string, tx?:object}} input `tx` is the scheduler's transaction; without it
@@ -58,4 +59,14 @@ export async function enqueueMaintenance({ localDate }) {
  */
 export async function sweepRuns({ now } = {}) {
   return sweepUnfinishedRuns({ now });
+}
+
+/**
+ * Skill Mall daily talks (2026-12-21): today's talk for each room opened in the last 7 days, made in the background
+ * at 06:00 so it's ready when the user looks. Idempotent per room and day.
+ * @param {{localDate:string, now?:Date}} input
+ * @returns {Promise<{created:number}>}
+ */
+export async function enqueueDailyTalks({ localDate, now }) {
+  return makeDailyTalks({ localDate, now });
 }
