@@ -223,8 +223,8 @@ async function pruneOld(db, roomId, today) {
 async function createTalk(tx, room, day, { scheduled }) {
   const talk = await tx.talk.create({ data: { roomId: room.id, userId: room.userId, localDate: day, topic: topicTitle(topicFor(day, room.id), room), status: "generating", job: { mode: "start" } } });
   await pruneOld(tx, room.id, day);
-  await enqueue(TALK_WORK_TYPE, { userId: room.userId, talkId: talk.id }, { tx, requestedById: room.userId, dedupeKey: dedupeKey(talk.id), scheduled, userInitiated: !scheduled });
-  return talk;
+  const { id } = await enqueue(TALK_WORK_TYPE, { userId: room.userId, talkId: talk.id }, { tx, requestedById: room.userId, dedupeKey: dedupeKey(talk.id), scheduled, userInitiated: !scheduled });
+  return tx.talk.update({ where: { id: talk.id }, data: { job: { mode: "start", itemId: id } } });
 }
 
 /**
@@ -268,9 +268,10 @@ export async function askTalk(user, roomId, ask) {
       job = { mode: messages.some((m) => m.by !== "you") ? "reply" : "start" };
       data = {};
     }
-    const saved = await tx.talk.update({ where: { id: talk.id }, data: { ...data, status: "generating", errorCode: null, job } });
-    await enqueue(TALK_WORK_TYPE, { userId: user.id, talkId: talk.id }, { tx, requestedById: user.id, dedupeKey: dedupeKey(talk.id) });
-    return saved;
+    await tx.talk.update({ where: { id: talk.id }, data: { ...data, status: "generating", errorCode: null, job } });
+    const { id: itemId } = await enqueue(TALK_WORK_TYPE, { userId: user.id, talkId: talk.id }, { tx, requestedById: user.id, dedupeKey: dedupeKey(talk.id) });
+    // The talk remembers which job writes it, so a stopped job that finishes late can't overwrite this round.
+    return tx.talk.update({ where: { id: talk.id }, data: { job: { ...job, itemId } } });
   });
   return { talk: await viewOf(row) };
 }
@@ -352,13 +353,17 @@ function speakerFor(name, speakers) {
 /**
  * The worker's half (`mall.talk {userId, talkId}`): writes the round and marks the talk ready, or failed with the
  * error's code. Never throws for an AI failure (one attempt only: a retry would charge twice).
- * @param {{userId:string, talkId:string}} payload
+ * Only the job the talk is waiting for writes it (`job.itemId`): a job that was stopped, then replaced by a new one
+ * (the user stopped and started again while the old AI call was still running), finishes without writing, so it
+ * can't overwrite or fail the new round (owner report 2026-12-22).
+ * @param {{userId:string, talkId:string, itemId?:string|null}} payload `itemId` is the work item running this
  * @param {{signal?:AbortSignal, deadlineAt?:number}} [ctx]
  */
-export async function runTalkGeneration({ userId, talkId }, { signal, deadlineAt } = {}) {
+export async function runTalkGeneration({ userId, talkId, itemId = null }, { signal, deadlineAt } = {}) {
   const talk = await prisma.talk.findFirst({ where: { id: talkId, userId }, include: { room: true } });
   if (talk?.status !== "generating") return { status: talk?.status ?? null, added: 0 };
   const job = talk.job && typeof talk.job === "object" ? talk.job : {};
+  if (itemId && job.itemId && job.itemId !== itemId) return { status: "replaced", added: 0 };
   const messages = asArray(talk.messages);
   const mode = job.mode === "reply" && messages.some((m) => m.by !== "you") ? "reply" : "start";
   let speakers = asArray(talk.speakers);
@@ -411,8 +416,9 @@ export async function runTalkGeneration({ userId, talkId }, { signal, deadlineAt
   const data = errorCode
     ? { status: "failed", errorCode, job: { mode, failed: true }, ...(speakers.length && !asArray(talk.speakers).length ? { speakers } : {}) }
     : { status: "ready", errorCode: null, job: null, speakers, topic, messages: [...messages, ...fresh] };
-  await prisma.talk.updateMany({ where: { id: talkId, status: "generating" }, data });
-  return { status: data.status, mode, added: fresh.length };
+  const mine = itemId && job.itemId ? { job: { path: ["itemId"], equals: itemId } } : {};
+  const { count } = await prisma.talk.updateMany({ where: { id: talkId, status: "generating", ...mine }, data });
+  return { status: count ? data.status : "replaced", mode, added: count ? fresh.length : 0 };
 }
 
 /**

@@ -10,5 +10,5 @@ import { runTalkGeneration } from "../../mall/talk.js";
 export async function mallTalkHandler(item, ctx = {}) {
   const { userId, talkId } = item.payload ?? {};
   if (typeof userId !== "string" || !userId || typeof talkId !== "string" || !talkId) throw new WorkError("invalid_input", "Nothing to write.", { retryable: false });
-  return runTalkGeneration({ userId, talkId }, { signal: ctx.signal, deadlineAt: ctx.deadlineAt });
+  return runTalkGeneration({ userId, talkId, itemId: item.id ?? null }, { signal: ctx.signal, deadlineAt: ctx.deadlineAt });
 }

@@ -38,7 +38,8 @@ export default function TalkRoomForm({ initial = null, submitLabel, onSubmit, on
 
   async function submit(e) {
     e.preventDefault();
-    if (over) return;
+    // One save at a time: a second click (or Enter) while saving would make the same room twice (owner report 2026-12-22).
+    if (over || busy) return;
     if (!["industry", "product", "details", "role", "stack"].some((k) => f[k].trim())) {
       setEmpty(true);
       industryRef.current?.focus();
@@ -48,9 +49,9 @@ export default function TalkRoomForm({ initial = null, submitLabel, onSubmit, on
     setError(null);
     try {
       await onSubmit({ ...Object.fromEntries(KEYS.map((k) => [k, f[k].trim()])), ...(admin ? { useWork } : {}) });
+      // Saved: the page moves on (opens the room or closes the form); the button stays "Saving…" until then.
     } catch (err) {
       setError(err);
-    } finally {
       setBusy(false);
     }
   }

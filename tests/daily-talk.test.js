@@ -230,6 +230,27 @@ describe("daily talk: rooms and rounds", () => {
     void sent;
   });
 
+  it("a stopped job that finishes late can't overwrite the new round (stop, then start again while it runs)", async () => {
+    const user = await aiUser();
+    const room = await makeRoom(user);
+    await call(roomRoute.POST, "POST", { user, id: room.id, body: { mode: "today" } });
+    const old = await prisma.workItem.findFirst({ where: { type: TALK_WORK_TYPE, status: "QUEUED" } });
+    await prisma.workItem.update({ where: { id: old.id }, data: { status: "RUNNING", attempts: 1 } }); // the worker has it
+    const talkId = (await call(roomRoute.GET, "GET", { user, id: room.id })).body.talk.id;
+    // The user stops it and starts again at once; the new job is queued while the old one still runs.
+    expect((await call(roomRoute.DELETE, "DELETE", { user, id: room.id, query: `?talk=${talkId}` })).body.talk).toMatchObject({ status: "failed", errorCode: "talk_stopped" });
+    expect((await call(roomRoute.POST, "POST", { user, id: room.id, body: { mode: "retry", talkId } })).status).toBe(202);
+    const fresh = await prisma.workItem.findFirst({ where: { type: TALK_WORK_TYPE, status: "QUEUED" } });
+    expect(fresh.id).not.toBe(old.id);
+    // The old job finishes late: it writes nothing; the talk still waits for the new job.
+    expect(await HANDLERS[TALK_WORK_TYPE](old, { deadlineAt: Date.now() + 170_000, signal: new AbortController().signal })).toMatchObject({ status: "replaced", added: 0 });
+    expect((await call(roomRoute.GET, "GET", { user, id: room.id })).body.talk).toMatchObject({ status: "generating", messages: [] });
+    await drain();
+    const talk = (await call(roomRoute.GET, "GET", { user, id: room.id })).body.talk;
+    expect(talk.status).toBe("ready");
+    expect(talk.messages).toHaveLength(6);
+  });
+
   it("counts the user's rounds per day (admins exempt); the 06:00 talks don't count", async () => {
     const user = await aiUser();
     const room = await makeRoom(user);
