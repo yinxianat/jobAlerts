@@ -15,6 +15,7 @@ import { FeatureError } from "../catalog/error-codes.js";
 import { STORY_TAG_KEYS } from "../catalog/stories.js";
 import { runTextWhenFree } from "../ai/when-free.js";
 import { cancel, enqueue, withUserWorkLock } from "../jobs/queue.js";
+import { ensureInlineRunner } from "../jobs/inline-runner.js";
 import { getWorkerStatus } from "../admin/diagnostics.js";
 import { logger } from "../logger.js";
 import { limitsApply } from "../auth/limit-policy.js";
@@ -420,3 +421,5 @@ export async function editAvatarSet(user, { track, personId, storyId, rating: r,
   });
   return getAvatarSet(user, track);
 }
+
+ensureInlineRunner();

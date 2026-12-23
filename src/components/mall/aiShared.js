@@ -41,10 +41,14 @@ export function NoAi({ testId = "no-ai" }) {
 /** For admins waiting on a queued job: why the worker may not have started it. */
 export function workerNoteFor(w) {
   if (!w) return null;
-  if (w.state === "never_seen") return "The worker service has never checked in. Start or deploy the worker service on Railway.";
-  if (w.state === "stale") return `The worker last checked in ${Math.max(1, Math.round((w.ageMs ?? 0) / 60000))} minutes ago, so it has probably stopped. Open the worker service on Railway, check its logs and restart it.`;
-  if (w.state === "waiting_for_migrations") return "The worker is waiting for a database update. Check that the web service's last deploy (prisma migrate deploy) succeeded.";
-  if (w.state === "ok") return "The worker is running, so it may be busy with other tasks. Give it a minute.";
+  // The web service runs Skill Mall AI jobs on its own (src/lib/jobs/inline-runner.js). Here the task is still
+  // "starting", which means the web service's inline runner hasn't picked it up yet (busy on another job, or the
+  // web process restarted). The standalone worker's state is still useful context for admins but doesn't block
+  // Skill Mall anymore.
+  if (w.state === "never_seen") return "The web service runs Skill Mall jobs itself, so this should start in a minute. (The standalone worker service on Railway has never checked in, so the 06:00 run and source checks aren't running — fix that separately.)";
+  if (w.state === "stale") return `The web service runs Skill Mall jobs itself, so this should start in a minute. (The standalone worker on Railway last checked in ${Math.max(1, Math.round((w.ageMs ?? 0) / 60000))} minutes ago, so the 06:00 run and source checks aren't running — restart that worker separately.)`;
+  if (w.state === "waiting_for_migrations") return "The standalone worker is waiting for a database update. The web service still runs Skill Mall jobs, so this should start soon.";
+  if (w.state === "ok") return "The web service is busy with other Skill Mall jobs. Give it a minute.";
   return null;
 }
 

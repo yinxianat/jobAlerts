@@ -135,7 +135,10 @@ export function getConfigFindings() {
  * @returns {Promise<{state:"ok"|"stale"|"never_seen"|"waiting_for_migrations", ageMs:number|null, version:string|null}>}
  */
 export async function getWorkerStatus({ now = Date.now() } = {}) {
-  const beat = await prisma.workerHeartbeat.findFirst({ orderBy: { seenAt: "desc" } });
+  // Skip the web process's inline runner (INLINE_WORKER_PREFIX in jobs/inline-runner.js): it only runs
+  // Skill Mall AI jobs. Admins need to see the standalone worker's state because that worker alone
+  // runs the 06:00 scheduled talks, source checks, match scoring and maintenance.
+  const beat = await prisma.workerHeartbeat.findFirst({ where: { NOT: { id: { startsWith: "web-inline:" } } }, orderBy: { seenAt: "desc" } });
   if (!beat) return { state: "never_seen", ageMs: null, version: null };
   const ageMs = now - beat.seenAt.getTime();
   if (ageMs > HEARTBEAT_STALE_MS) return { state: "stale", ageMs, version: beat.version };
@@ -149,8 +152,8 @@ export async function getWorkerStatus({ now = Date.now() } = {}) {
  * @param {(code:string, severity:string, detail:string, remediation:string, evidence?:object)=>void} add
  */
 export function addWorkerFinding(status, add) {
-  if (status.state === "never_seen") add("worker_never_seen", "high", "No WorkerHeartbeat row exists, so checks and the daily run never happen.", "Deploy the worker service (node scripts/worker.mjs) with the same variables as web; see docs/deploy.md.");
-  if (status.state === "stale") add("worker_heartbeat_stale", "high", `The last heartbeat was ${Math.round(status.ageMs / 60000)} minutes ago.`, "Open the worker service's logs on Railway and restart it; check DATABASE_URL on the worker.", { ageMs: status.ageMs });
+  if (status.state === "never_seen") add("worker_never_seen", "high", "The standalone worker service has no heartbeat, so the 06:00 run, source checks and maintenance aren't running. Skill Mall jobs still run on the web service.", "Deploy the worker service (node scripts/worker.mjs) with the same variables as web; see docs/deploy.md.");
+  if (status.state === "stale") add("worker_heartbeat_stale", "high", `The standalone worker's last heartbeat was ${Math.round(status.ageMs / 60000)} minutes ago, so the 06:00 run and source checks aren't running. Skill Mall jobs still run on the web service.`, "Open the worker service's logs on Railway and restart it; check DATABASE_URL on the worker.", { ageMs: status.ageMs });
   if (status.state === "waiting_for_migrations") add("worker_waiting_for_migrations", "high", "The worker is up but the database lacks a migration, so it won't claim work.", "Run `npx prisma migrate deploy` (the web service's pre-deploy step) and check that it succeeded.");
 }
 

@@ -13,6 +13,7 @@ import prisma from "../db.js";
 import { FeatureError } from "../catalog/error-codes.js";
 import { runTextWhenFree } from "../ai/when-free.js";
 import { cancel, enqueue, withUserWorkLock } from "../jobs/queue.js";
+import { ensureInlineRunner } from "../jobs/inline-runner.js";
 import { getWorkerStatus } from "../admin/diagnostics.js";
 import { logger } from "../logger.js";
 import { limitsApply } from "../auth/limit-policy.js";
@@ -449,3 +450,5 @@ export async function enqueueDailyTalks({ localDate: day, now = new Date() }) {
   }
   return { created };
 }
+
+ensureInlineRunner();

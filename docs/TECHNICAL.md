@@ -500,8 +500,9 @@ RETURNING *;
 - **Round-robin by requester:** among ready items of equal priority, the requester with the fewest running items goes first.
 - **Reserved slot:** with `WORKER_CONCURRENCY` > 1 (default 4), **slot 0 claims scheduled work only**.
 - **Per-user cap:** at most 10 active user-requested items. The count is taken in the database inside the enqueue, so parallel requests can't overshoot. Over the cap, the request gets 429.
+- **Inline runner on web for Skill Mall (2026-12-22):** the Daily talk, Job prep and Sample story work types (`mall.*`) are also picked up by `src/lib/jobs/inline-runner.js` **inside the web service**, so these interactive features keep working whenever the web service is up, even if the standalone worker on Railway is down. The runner claims through the same `FOR UPDATE SKIP LOCKED` query, so both can race safely: at most one picks each item. The standalone worker still owns everything else (scheduled run, maintenance, source checks, match scoring, research), because the web process shouldn't take on background crawls or spawn minutes-long AI calls under traffic load.
 
-**Why.** Open registration means a stranger, or a script, could flood the queue with probes. Without these rules, the owner's 06:00 run could sit behind hundreds of someone else's jobs.
+**Why.** Open registration means a stranger, or a script, could flood the queue with probes. Without these rules, the owner's 06:00 run could sit behind hundreds of someone else's jobs. And splitting across two services means a worker-service outage used to block every Skill Mall feature — the inline runner removes that hard dependency for the interactive AI features.
 
 ### 7.3 Dedupe only while active (Built)
 
