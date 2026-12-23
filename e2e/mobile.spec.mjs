@@ -5,20 +5,21 @@ import { test, expect, board, jobs, addCompany, ghBoard } from "./support/fixtur
 const isPhone = (testInfo) => testInfo.project.name.startsWith("mobile");
 
 test.describe("phone layout @mobile", () => {
-  // Owner decision 2026-12-16: Skill Mall · Stories · Today · More; Jobs and Companies are in More.
-  test("bottom tab bar Skill Mall · Stories · Today · More; Check now reachable and ≥ 44 px", async ({ page, user }, testInfo) => {
+  // Owner decisions 2026-12-16 and 2026-12-23: Skill Mall · Stories · More on the main bar; Today,
+  // Jobs and Companies all sit inside More.
+  test("bottom tab bar Skill Mall · Stories · More; Today is inside More; Check now reachable and ≥ 44 px", async ({ page, user }, testInfo) => {
     test.skip(!isPhone(testInfo), "phone only");
     const b = ghBoard("mob");
     await board("greenhouse", b.key, { jobs: jobs([1, 2]) });
     await addCompany(user.api, b.url);
     await page.goto("/today");
     const nav = page.getByRole("navigation").filter({ has: page.getByRole("link", { name: "Stories" }) }).last();
-    for (const name of ["Skill Mall", "Stories", "Today"]) await expect(nav.getByRole("link", { name })).toBeVisible();
-    await expect(nav.getByRole("link", { name: "Jobs" })).toHaveCount(0);
+    for (const name of ["Skill Mall", "Stories"]) await expect(nav.getByRole("link", { name })).toBeVisible();
+    for (const name of ["Jobs", "Today"]) await expect(nav.getByRole("link", { name })).toHaveCount(0);
     const moreTab = nav.getByRole("button", { name: "More" });
     await expect(moreTab).toBeVisible();
     // Every tab sits on one row inside the viewport (More once wrapped under Today when Stories was added).
-    const boxes = await Promise.all([...["Skill Mall", "Stories", "Today"].map((name) => nav.getByRole("link", { name }).boundingBox()), moreTab.boundingBox()]);
+    const boxes = await Promise.all([...["Skill Mall", "Stories"].map((name) => nav.getByRole("link", { name }).boundingBox()), moreTab.boundingBox()]);
     const vw = page.viewportSize().width;
     for (const b of boxes) {
       expect(Math.abs(b.y - boxes[0].y)).toBeLessThanOrEqual(1);

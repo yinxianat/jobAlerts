@@ -259,7 +259,7 @@ export default function TalkRoomPage({ roomId }) {
       <PageHeader title="Skill Mall" subtitle={TALK_SUBTITLE} />
       <MallTabs current="/mall/talk" />
       <Link href="/mall/talk" className="mb-3 inline-flex min-h-[44px] items-center gap-1 text-[15px]">
-        ← All rooms
+        ← All chat rooms
       </Link>
 
       {status === "error" && !data ? <ErrorState title="We couldn't load this talk room." error={error} onRetry={refresh} /> : null}

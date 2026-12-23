@@ -26,7 +26,8 @@ test.describe("Onboarding, Profile, Settings @ui", () => {
   test("onboarding can be skipped and doesn't come back", async ({ page, user }) => {
     await page.goto("/onboarding");
     await page.getByRole("button", { name: "Skip setup" }).click();
-    await expect(page).toHaveURL(/\/today/);
+    // Owner decision 2026-12-23: Skip lands on the Skill Mall, the app's home.
+    await expect(page).toHaveURL(/\/mall$/);
     await page.goto("/today");
     await expect(page).toHaveURL(/\/today/);
   });

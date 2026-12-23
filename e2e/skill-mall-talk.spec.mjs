@@ -37,7 +37,7 @@ test.describe("skill mall daily talk @ui", () => {
     await tabs.getByRole("link", { name: "Daily talk" }).click();
     await expect(page).toHaveURL(/\/mall\/talk$/);
     await expect(tabs.getByRole("link", { name: "Daily talk" })).toHaveAttribute("aria-current", "page");
-    await expect(page.getByRole("heading", { name: "Start your first talk room" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Start your first AI chat room" })).toBeVisible();
     await expect(page.getByTestId("talk-no-people")).toContainText("the AI brings guests");
 
     // Nothing filled in: a clear message, nothing sent.
@@ -98,7 +98,7 @@ test.describe("skill mall daily talk @ui", () => {
     // Saved: still there after a reload, and in the list.
     await page.reload();
     await expect(messages).toHaveCount(11);
-    await page.getByRole("link", { name: "← All rooms" }).click();
+    await page.getByRole("link", { name: "← All chat rooms" }).click();
     await expect(page.getByTestId("talk-room-row")).toHaveCount(1);
     await expect(page.getByTestId("talk-room-row")).toContainText("11 messages");
 
@@ -107,7 +107,7 @@ test.describe("skill mall daily talk @ui", () => {
     await page.getByRole("button", { name: "Delete this room" }).click();
     await page.getByRole("group", { name: "Delete this room?" }).getByRole("button", { name: "Delete" }).click();
     await expect(page).toHaveURL(/\/mall\/talk$/);
-    await expect(page.getByRole("heading", { name: "Start your first talk room" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Start your first AI chat room" })).toBeVisible();
   });
 
   test("a talk that fails says why and offers Try again", async ({ page, user }) => {

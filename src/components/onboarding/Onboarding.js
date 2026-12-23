@@ -5,6 +5,9 @@
  * "Found {n} roles, {m} match you. [Go to Today]". Finishing or skipping
  * sends PATCH /api/me {onboarded:true}; a failure there is shown with a
  * retry, never swallowed (orchestrator decision on FE-3, AHA PO-4).
+ * Owner decision 2026-12-23: skipping or default finish lands on /mall (the
+ * Skill Mall is the home); "Go to Today" buttons still route to /today so
+ * first-check results stay reachable.
  */
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -52,21 +55,22 @@ export default function Onboarding() {
   const [finishError, setFinishError] = useState(null);
   const { setUser } = useUser();
 
-  async function finish() {
+  async function finish(dest = "/mall") {
     setFinishing(true);
     setFinishError(null);
     try {
       const res = await api("/api/me", { method: "PATCH", body: { onboarded: true } });
       setUser(res?.user || { onboardedAt: new Date().toISOString() });
-      router.push("/today");
+      router.push(dest);
     } catch (err) {
       setFinishError(err);
       setFinishing(false);
     }
   }
+  const goToToday = () => finish("/today");
 
   const finishAlert = finishError ? (
-    <ErrorAlert error={finishError} context="save" onRetry={finish} title="We couldn't finish setup." className="mt-5" />
+    <ErrorAlert error={finishError} context="save" onRetry={() => finish()} title="We couldn't finish setup." className="mt-5" />
   ) : null;
 
   useEffect(() => {
@@ -91,7 +95,7 @@ export default function Onboarding() {
   }
 
   const skip = (
-    <Button variant="text" onClick={finish} loading={finishing}>
+    <Button variant="text" onClick={() => finish()} loading={finishing}>
       Skip setup
     </Button>
   );
@@ -160,19 +164,19 @@ export default function Onboarding() {
           />
         ) : null}
         {run ? (
-          <Alert tone={run.status === "FAILED" ? "warning" : "success"} action={{ label: "Go to Today", onClick: finish, disabled: finishing }}>
+          <Alert tone={run.status === "FAILED" ? "warning" : "success"} action={{ label: "Go to Today", onClick: goToToday, disabled: finishing }}>
             {run.status === "FAILED"
               ? "The first check couldn't finish. Today shows what went wrong and how to fix it."
               : foundLine(run)}
           </Alert>
         ) : null}
         {!runId ? (
-          <Alert tone="info" action={{ label: "Go to Today", onClick: finish, disabled: finishing }}>
+          <Alert tone="info" action={{ label: "Go to Today", onClick: goToToday, disabled: finishing }}>
             Your company was added. The first check will show on Today.
           </Alert>
         ) : null}
         {runId && !run ? (
-          <Button variant="text" className="mt-3" onClick={finish} loading={finishing}>
+          <Button variant="text" className="mt-3" onClick={goToToday} loading={finishing}>
             Go to Today now
           </Button>
         ) : null}

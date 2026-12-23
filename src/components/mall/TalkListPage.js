@@ -54,11 +54,11 @@ export default function TalkListPage() {
         <section aria-labelledby="talk-rooms-title">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
             <h2 id="talk-rooms-title" className="text-[18px] font-semibold">
-              Your rooms
+              Your AI chat rooms
             </h2>
             {!adding && rooms.length < data.max ? (
               <Button variant="secondary" icon="plus" onClick={() => setAdding(true)}>
-                New room
+                New chat room
               </Button>
             ) : null}
           </div>
@@ -80,7 +80,7 @@ export default function TalkListPage() {
       {showForm ? (
         <section className="mt-5" aria-labelledby="talk-new-title">
           <h2 id="talk-new-title" className="text-[18px] font-semibold">
-            {rooms.length ? "New room" : "Start your first talk room"}
+            {rooms.length ? "New chat room" : "Start your first AI chat room"}
           </h2>
           <p className="mb-3 mt-1 text-[15px] text-muted">Tell us what the talk should be about. Your sample people will talk about this field, this product and this kind of job. Fill in what you know; you can change it later.</p>
           <TalkRoomForm submitLabel="Make room and start today's talk" onSubmit={create} onCancel={rooms.length ? () => setAdding(false) : undefined} admin={data.canUseWork ? { hasWork: Boolean(data.hasWork) } : null} showPrivacy />

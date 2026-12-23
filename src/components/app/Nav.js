@@ -1,8 +1,9 @@
 "use client";
 /**
  * Primary navigation (UX §3): a collapsible left sidebar at ≥ 1024 px and a bottom tab bar below it.
- * Owner decision 2026-12-16: interview prep is the main feature, so the tabs are Skill Mall · Stories · Today ·
- * More, the Skill Mall is the home, and Jobs and Companies moved into More.
+ * Owner decision 2026-12-16: interview prep is the main feature, so Skill Mall is the home and Jobs
+ * and Companies moved into More. Owner decision 2026-12-23: Today also moved into More, so the main
+ * tabs are Skill Mall · Stories · More.
  */
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
@@ -15,9 +16,9 @@ import { signOut } from "./signOut.js";
 const MAIN = [
   { href: "/mall", label: "Skill Mall", icon: "bag" },
   { href: "/stories", label: "Stories", icon: "pencil" },
-  { href: "/today", label: "Today", icon: "sun" },
 ];
 const MORE = [
+  { href: "/today", label: "Today", icon: "sun" },
   { href: "/jobs", label: "Jobs", icon: "briefcase" },
   { href: "/companies", label: "Companies", icon: "building" },
   { href: "/profile", label: "Profile", icon: "user" },

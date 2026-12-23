@@ -1,16 +1,17 @@
 "use client";
 /**
- * The Skill Mall's views (owner requests 2026-12-16 and 2026-12-18): "Cards" (/mall), "Sample stories"
- * (/mall/samples), "Job prep" (/mall/prep, including one prep's page) and "Daily talk" (/mall/talk, 2026-12-21).
- * Links, not ARIA tabs: each view is its own page, so the current one is marked with aria-current.
+ * The Skill Mall's views (owner requests 2026-12-16 and 2026-12-18): "Cards" (/mall), "Daily talk"
+ * (/mall/talk), "Sample stories" (/mall/samples) and "Job prep" (/mall/prep, including one prep's
+ * page). Owner decision 2026-12-23: "Daily talk" sits right after "Cards". Links, not ARIA tabs:
+ * each view is its own page, so the current one is marked with aria-current.
  */
 import Link from "next/link";
 
 const VIEWS = [
   { href: "/mall", label: "Cards" },
+  { href: "/mall/talk", label: "Daily talk" },
   { href: "/mall/samples", label: "Sample stories" },
   { href: "/mall/prep", label: "Job prep" },
-  { href: "/mall/talk", label: "Daily talk" },
 ];
 
 /** @param {{current:"/mall"|"/mall/samples"|"/mall/prep"|"/mall/talk"}} props */
